@@ -1,19 +1,32 @@
 <script setup lang="ts">
 import { ref, onMounted, watch, computed } from 'vue'
 import { X, MapPin, Users, Clock3, Check, ArrowRight } from 'lucide-vue-next'
-import type { Venue, Slot } from '../types'
+import type { Booking, Venue, Slot } from '../types'
 import { hourText, localDate, bookingPurposes, venueLocation } from '../types'
 import { request } from '../api'
 import { notify, user } from '../state'
 const canBook = computed(() => user.value?.role === 'STUDENT')
-const props = defineProps<{ venue: Venue }>()
+const props = defineProps<{
+  venue: Venue
+  previousBooking?: Pick<Booking, 'participants' | 'purpose' | 'durationHours'>
+}>()
 const emit = defineEmits<{ close: []; booked: [] }>()
 const dialog = ref<HTMLDialogElement>(),
   date = ref(localDate()),
   hour = ref<number | null>(null),
-  participants = ref(1),
-  purpose = ref(''),
-  durationHours = ref(1),
+  participants = ref(
+    props.previousBooking && props.previousBooking.participants <= props.venue.capacity
+      ? props.previousBooking.participants
+      : 1,
+  ),
+  purpose = ref(
+    props.previousBooking && bookingPurposes.includes(props.previousBooking.purpose)
+      ? props.previousBooking.purpose
+      : '',
+  ),
+  durationHours = ref(
+    props.previousBooking?.durationHours === 2 && props.venue.closeHour - props.venue.openHour >= 2 ? 2 : 1,
+  ),
   slots = ref<Slot[]>([]),
   loading = ref(true),
   busy = ref(false),

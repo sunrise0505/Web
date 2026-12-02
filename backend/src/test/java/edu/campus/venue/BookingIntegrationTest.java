@@ -271,6 +271,54 @@ class BookingIntegrationTest {
         assertTrue(ended.availableActions().isEmpty());
         assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.changeStatus("student", id, "check-in")).getStatusCode().value());
     }
+    @Test void studentCannotBookOverlappingSlotsAcrossCampuses() throws Exception {
+        Venue hongjialou = venues.save(new Venue("洪家楼羽毛球场", "羽毛球", "洪家楼校区体育馆", "测试场馆", 4, 8, 22, "court"));
+        var first = service.create("student", new ApiModels.BookingRequest(venue.id, tomorrow, 18, 2, 2, "日常锻炼"));
+        for (int hour : List.of(18, 19)) {
+            var conflicting = new ApiModels.BookingRequest(hongjialou.id, tomorrow, hour, 1, 2, "专项训练");
+            mvc.perform(post("/api/bookings").with(user("student").roles("STUDENT")).with(csrf())
+                    .contentType("application/json").content(json.writeValueAsString(conflicting)))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.detail").value("你已有预约与所选时段重叠，请选择其他时段"));
+        }
+
+        var secondHour = new ApiModels.BookingRequest(hongjialou.id, tomorrow, 19, 1, 2, "专项训练");
+        service.changeStatus("admin", first.id(), "approve");
+        assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.create("student", secondHour))
+                .getStatusCode().value());
+        assertEquals("PENDING", service.create("student2",
+                new ApiModels.BookingRequest(hongjialou.id, tomorrow, 18, 1, 2, "日常锻炼")).status());
+        assertEquals("PENDING", service.create("student",
+                new ApiModels.BookingRequest(hongjialou.id, tomorrow, 20, 1, 2, "日常锻炼")).status());
+
+        service.changeStatus("student", first.id(), "cancel");
+        assertEquals("PENDING", service.create("student", secondHour).status());
+    }
+
+    @Test void concurrentBookingsByOneStudentAcrossVenuesHaveExactlyOneWinner() throws Exception {
+        Venue hongjialou = venues.save(new Venue("洪家楼羽毛球场", "羽毛球", "洪家楼校区体育馆", "测试场馆", 4, 8, 22, "court"));
+        var requests = List.of(
+                new ApiModels.BookingRequest(venue.id, tomorrow, 18, 2, 2, "日常锻炼"),
+                new ApiModels.BookingRequest(hongjialou.id, tomorrow, 19, 1, 2, "专项训练"));
+        CountDownLatch start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            List<Future<Integer>> results = new ArrayList<>();
+            for (var request : requests) results.add(pool.submit(() -> {
+                start.await();
+                try {
+                    service.create("student", request);
+                    return 201;
+                } catch (ResponseStatusException e) {
+                    return e.getStatusCode().value();
+                }
+            }));
+            start.countDown();
+            assertEquals(Set.of(201, 409),
+                    Set.copyOf(List.of(results.get(0).get(10, TimeUnit.SECONDS), results.get(1).get(10, TimeUnit.SECONDS))));
+            assertEquals(1, bookings.count());
+        }
+    }
+
     @Test void concurrentBookingHasExactlyOneWinner() throws Exception {
         CountDownLatch start = new CountDownLatch(1);
         try (var pool = Executors.newFixedThreadPool(2)) {

@@ -13,6 +13,7 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
     @EntityGraph(attributePaths = {"user", "venue"})
     List<Booking> findByUserIdOrderByCreatedAtDesc(Long userId);
     List<Booking> findByVenueIdAndDate(Long venueId, LocalDate date);
+    List<Booking> findByUserIdAndDate(Long userId, LocalDate date);
 
     @EntityGraph(attributePaths = {"user", "venue"})
     List<Booking> findFirst5ByOrderByCreatedAtDescIdDesc();

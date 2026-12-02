@@ -30,3 +30,17 @@ INSERT INTO venue (name,category,campus,location,description,capacity,open_hour,
 SELECT '威海校区篮球场','篮球','威海校区','威海校区 · 篮球场','适合小组训练与班级篮球活动，请按预约时间入场。',20,8,22,1,'court' WHERE NOT EXISTS (SELECT 1 FROM venue WHERE campus='威海校区' AND name='威海校区篮球场');
 INSERT INTO venue (name,category,campus,location,description,capacity,open_hour,close_hour,enabled,theme)
 SELECT '威海校区体育中心 · 游泳馆','游泳','威海校区','威海校区 · 体育中心游泳馆','游泳预约区域，请携带泳帽和泳镜。',30,9,21,1,'pool' WHERE NOT EXISTS (SELECT 1 FROM venue WHERE campus='威海校区' AND name='威海校区体育中心 · 游泳馆');
+
+-- 补充中心、青岛和威海校区的足球场与网球场。
+INSERT INTO venue (name,category,campus,location,description,capacity,open_hour,close_hour,enabled,theme)
+SELECT '中心校区足球场','足球','中心校区','中心校区 · 足球场','室外足球场，适合团队训练和友谊赛。',22,8,20,1,'field' WHERE NOT EXISTS (SELECT 1 FROM venue WHERE campus='中心校区' AND name='中心校区足球场');
+INSERT INTO venue (name,category,campus,location,description,capacity,open_hour,close_hour,enabled,theme)
+SELECT '中心校区网球场','网球','中心校区','中心校区 · 网球场','室外网球场，可预约单打或双打。',4,8,20,1,'court' WHERE NOT EXISTS (SELECT 1 FROM venue WHERE campus='中心校区' AND name='中心校区网球场');
+INSERT INTO venue (name,category,campus,location,description,capacity,open_hour,close_hour,enabled,theme)
+SELECT '青岛校区足球场','足球','青岛校区','青岛校区 · 足球场','室外足球场，适合团队训练和友谊赛。',22,8,20,1,'field' WHERE NOT EXISTS (SELECT 1 FROM venue WHERE campus='青岛校区' AND name='青岛校区足球场');
+INSERT INTO venue (name,category,campus,location,description,capacity,open_hour,close_hour,enabled,theme)
+SELECT '青岛校区网球场','网球','青岛校区','青岛校区 · 网球场','室外网球场，可预约单打或双打。',4,8,20,1,'court' WHERE NOT EXISTS (SELECT 1 FROM venue WHERE campus='青岛校区' AND name='青岛校区网球场');
+INSERT INTO venue (name,category,campus,location,description,capacity,open_hour,close_hour,enabled,theme)
+SELECT '威海校区足球场','足球','威海校区','威海校区 · 足球场','室外足球场，适合团队训练和友谊赛。',22,8,20,1,'field' WHERE NOT EXISTS (SELECT 1 FROM venue WHERE campus='威海校区' AND name='威海校区足球场');
+INSERT INTO venue (name,category,campus,location,description,capacity,open_hour,close_hour,enabled,theme)
+SELECT '威海校区网球场','网球','威海校区','威海校区 · 网球场','室外网球场，可预约单打或双打。',4,8,20,1,'court' WHERE NOT EXISTS (SELECT 1 FROM venue WHERE campus='威海校区' AND name='威海校区网球场');

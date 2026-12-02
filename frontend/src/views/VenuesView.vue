@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import { ArrowUpRight, Search } from "lucide-vue-next";
+import { ArrowUpRight, Search, Star } from "lucide-vue-next";
 import BookingModal from "../components/BookingModal.vue";
 import type { Venue } from "../types";
 import { categories, hourText, campuses, venueLocation } from "../types";
 import { request } from "../api";
-import { user } from "../state";
+import { notify, user } from "../state";
 
 const route = useRoute();
 const admin = computed(() => user.value?.role === "ADMIN");
@@ -18,12 +18,45 @@ const selected = ref<Venue | null>(null);
 const loading = ref(true);
 const error = ref("");
 const onlyOpen = ref(false);
+const onlyFavorites = ref(false);
+const favorites = ref<number[]>([]);
+const favoritesKey = computed(() => `campus-venue:favorites:${user.value?.id}`);
+watch(
+  () => user.value?.id,
+  (id) => {
+    onlyFavorites.value = false;
+    favorites.value = [];
+    if (id === undefined) return;
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(favoritesKey.value) ?? "[]");
+      if (Array.isArray(stored)) favorites.value = stored.filter(Number.isSafeInteger);
+    } catch {
+      // A missing or unreadable list starts empty.
+    }
+  },
+  { immediate: true },
+);
+
+function toggleFavorite(id: number) {
+  if (!user.value) return;
+  const next = favorites.value.includes(id)
+    ? favorites.value.filter((favorite) => favorite !== id)
+    : [...favorites.value, id];
+  try {
+    localStorage.setItem(favoritesKey.value, JSON.stringify(next));
+    favorites.value = next;
+  } catch {
+    notify("无法保存收藏，请检查浏览器的存储设置", true);
+  }
+}
+
 const filtered = computed(() =>
   venues.value.filter(
     (venue) =>
       (campus.value === "全部校区" || venue.campus === campus.value) &&
       (category.value === "全部场馆" || venue.category === category.value) &&
       (!onlyOpen.value || venue.enabled) &&
+      (!onlyFavorites.value || favorites.value.includes(venue.id)) &&
       `${venue.name}${venue.campus}${venue.location}${venue.category}`.includes(
         query.value.trim(),
       ),
@@ -98,6 +131,11 @@ onMounted(load);
         <span class="directory-switch" aria-hidden="true"></span>
         仅看开放场馆
       </label>
+      <label class="directory-open-filter">
+        <input v-model="onlyFavorites" type="checkbox" />
+        <span class="directory-switch" aria-hidden="true"></span>
+        仅看收藏场馆
+      </label>
     </aside>
 
     <section
@@ -117,7 +155,9 @@ onMounted(load);
       <div v-else-if="loading" class="loading-state" role="status">
         正在加载场馆…
       </div>
-      <div v-else-if="!filtered.length" class="empty-state">未找到匹配场馆</div>
+      <div v-else-if="!filtered.length" class="empty-state">
+        {{ onlyFavorites && !favorites.length ? "暂无收藏场馆，关闭收藏筛选即可浏览和收藏场馆" : "未找到匹配场馆" }}
+      </div>
       <div v-else>
         <div class="directory-row directory-columns" aria-hidden="true">
           <span>场馆</span><span>开放时段</span><span>容量</span
@@ -126,7 +166,19 @@ onMounted(load);
         <ul class="directory-list">
           <li v-for="venue in filtered" :key="venue.id" class="directory-row">
             <div class="directory-name">
-              <strong>{{ venue.name }}</strong>
+              <div class="directory-name-heading">
+                <strong>{{ venue.name }}</strong>
+                <button
+                  type="button"
+                  class="icon-button directory-favorite"
+                  :aria-label="`收藏场馆：${venue.name}`"
+                  :aria-pressed="favorites.includes(venue.id)"
+                  :title="favorites.includes(venue.id) ? '取消收藏' : '收藏场馆'"
+                  @click="toggleFavorite(venue.id)"
+                >
+                  <Star :size="17" aria-hidden="true" />
+                </button>
+              </div>
               <span>{{ venueLocation(venue) }}</span>
             </div>
             <span class="directory-hours"

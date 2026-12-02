@@ -109,8 +109,9 @@ function confirm() {
               >
                 <Ban :size="13" />取消
               </button>
+              <slot name="extra-action" :booking="b" :busy="busy !== null" />
               <span
-                v-if="!b.availableActions?.length && !(b.status === 'APPROVED' && user?.role === 'STUDENT')"
+                v-if="!$slots['extra-action'] && !b.availableActions?.length && !(b.status === 'APPROVED' && user?.role === 'STUDENT')"
                 class="muted"
                 >—</span
               >

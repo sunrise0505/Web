@@ -37,7 +37,7 @@ public class SeedData implements CommandLineRunner {
         LocalDate today = LocalDate.now(clock);
         for (int day = 6; day >= 1; day--) {
             for (int n = 0; n < (day % 3) + 1; n++) {
-                seed(items.get(n), n % 2 == 0 ? student : other, today.minusDays(day), 16, Booking.Status.CHECKED_IN, "日常运动训练");
+                seed(items.get(n), n % 2 == 0 ? student : other, today.minusDays(day), 16 + n, Booking.Status.CHECKED_IN, "日常运动训练");
             }
         }
         seed(items.get(0), student, today.plusDays(1), 18, Booking.Status.APPROVED, "羽毛球双打练习");

@@ -44,9 +44,10 @@ public class BookingService {
     }
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ApiModels.BookingView create(String username, ApiModels.BookingRequest request) {
-        AppUser user = currentUser(username);
+        // 创建时按用户、场馆的顺序加锁，避免同一学生同时提交到不同场馆。
+        AppUser user = users.lockByUsername(username)
+                .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "请先登录"));
         if (!user.role.equals("STUDENT")) throw new ResponseStatusException(FORBIDDEN, "管理员账号仅用于管理，请使用学生账号预约");
-        // 所有对同一场馆预约状态的写操作先锁场馆，防止并发重复占用。
         Venue venue = venues.lockById(request.venueId()).orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "场馆不存在"));
         LocalDateTime now = LocalDateTime.now(clock);
         validateDate(request.date(), now.toLocalDate());
@@ -55,10 +56,12 @@ public class BookingService {
         if (request.startHour() < venue.openHour || request.startHour() + request.durationHours() > venue.closeHour) throw new ResponseStatusException(BAD_REQUEST, "预约须在开放时间内结束");
         if (!request.date().atTime(request.startHour(), 0).isAfter(now)) throw new ResponseStatusException(BAD_REQUEST, "不能预约已经开始的时段");
         if (request.participants() > venue.capacity) throw new ResponseStatusException(BAD_REQUEST, "预约人数超过场馆容量");
-        boolean overlaps = bookings.findByVenueIdAndDate(venue.id, request.date()).stream()
-                .anyMatch(b -> occupiesSlots(b, now) && b.startHour < request.startHour() + request.durationHours()
-                        && request.startHour() < b.startHour + b.durationHours);
-        if (overlaps) throw new ResponseStatusException(CONFLICT, "所选时段已被预约，请选择其他时段");
+        boolean venueConflict = bookings.findByVenueIdAndDate(venue.id, request.date()).stream()
+                .anyMatch(booking -> overlapsRequest(booking, request, now));
+        if (venueConflict) throw new ResponseStatusException(CONFLICT, "所选时段已被预约，请选择其他时段");
+        boolean userConflict = bookings.findByUserIdAndDate(user.id, request.date()).stream()
+                .anyMatch(booking -> overlapsRequest(booking, request, now));
+        if (userConflict) throw new ResponseStatusException(CONFLICT, "你已有预约与所选时段重叠，请选择其他时段");
         Booking b = new Booking();
         b.user = user; b.venue = venue; b.date = request.date(); b.startHour = request.startHour(); b.durationHours = request.durationHours(); b.participants = request.participants();
         b.purpose = request.purpose().trim(); b.status = PENDING; b.createdAt = now;
@@ -121,6 +124,11 @@ public class BookingService {
     }
     private static boolean occupiesSlots(Booking booking, LocalDateTime now) {
         return OCCUPYING_STATUSES.contains(booking.status) && !isExpiredPending(booking, now);
+    }
+    private static boolean overlapsRequest(Booking booking, ApiModels.BookingRequest request, LocalDateTime now) {
+        return occupiesSlots(booking, now)
+                && booking.startHour < request.startHour() + request.durationHours()
+                && request.startHour() < booking.startHour + booking.durationHours;
     }
     private static boolean withinCheckInWindow(LocalDateTime now, LocalDateTime start, int durationHours) {
         return !now.isBefore(start.minusMinutes(15)) && now.isBefore(start.plusHours(durationHours));

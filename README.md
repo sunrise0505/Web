@@ -9,8 +9,8 @@
 - 2026-11-01 已按用户要求升级学校第 11 组 MySQL，新增校区字段并补齐多校区场馆；未上传学校提交网站，也未自动更新 GitHub。
 - 本机 `.env` 当前使用 `mysql`，日常预览读写学校远程数据库；旧 H2 演示数据仍保存在本机，未导入学校库。独立演示包仍使用 H2。
 - 学校库已具备 `venue.campus` 和 `booking.duration_hours` 字段。本轮升级前已备份，并核对已有账号、预约及场馆配置未被覆盖。
-- 校区目录包含 14 个演示预约单元，覆盖中心、洪家楼、趵突泉、千佛山、兴隆山、软件园、威海、青岛八个校区。软件园羽毛球场沿用中心校区羽毛球区的介绍、容量、时间和配色。
-- 学校库当前有 20 个场馆：原有 6 条示例场馆保留，追加 14 个多校区预约单元。新空库的初始目录为 14 个；本地旧库同样只补缺失项，不清空旧数据。
+- 校区目录包含 20 个演示预约单元，覆盖中心、洪家楼、趵突泉、千佛山、兴隆山、软件园、威海、青岛八个校区。软件园羽毛球场沿用中心校区羽毛球区的介绍、容量、时间和配色。
+- 学校第 11 组 MySQL 现有 26 个场馆，包含原有 6 条示例场馆和 20 个多校区预约单元。本地演示库启动后会自动补齐缺失项。
 
 ## 主要功能
 
@@ -47,7 +47,7 @@ scripts/               启动、打包与源码压缩脚本
 
 ## 本地启动
 
-准备 JDK 21、Maven 3.6.3+、Node.js 22.12+ 与 npm。Mac 脚本会优先选择 Homebrew JDK 21，其他系统请自行设置 `JAVA_HOME`。
+准备 JDK 21、Maven 3.6.3+、Node.js 22.12+ 与 npm。开发和打包脚本会检查实际使用的 Java 版本。Mac 可以自动找到 Homebrew 或系统登记的 JDK 21。
 
 项目根目录运行：
 
@@ -82,7 +82,7 @@ npm --prefix frontend run dev
 
 1. 缺少 `booking.duration_hours` 才执行 `database/migrations/001_booking_duration.sql`。学校第 11 组此前已执行这一项，不要重复执行。
 2. 缺少 `venue.campus` 才执行 `database/migrations/002_venue_campus.sql`。学校第 11 组已完成，不要重复执行。
-3. 执行 `database/seed-sdu-venues.sql` 补充多校区演示预约单元，按校区与名称跳过已有项，不覆盖原配置。学校第 11 组已完成补充。
+3. 执行 `database/seed-sdu-venues.sql` 补充多校区演示预约单元，按校区与名称跳过已有项，不覆盖原配置。需补入足球场和网球场时，使用当前版本的脚本。
 4. 加载数据库连接配置，使用 `mysql` 启动并验证。当前本机已完成该切换。MySQL 模式使用 `ddl-auto: validate`，不会自动修改表结构。
 
 学校数据库接入不等于将应用部署到学校服务器；目前仍未提交学校网站。
@@ -91,8 +91,7 @@ npm --prefix frontend run dev
 
 ```bash
 npm --prefix frontend run build
-cd backend
-mvn test
+source scripts/java-env.sh && (cd backend && mvn test)
 ```
 
 测试使用独立内存库，不连接学校库，覆盖权限、校区维护、时长、冲突、签到、取消与并发预约等。
@@ -106,7 +105,7 @@ bash scripts/package.sh
 脚本构建前端，将网页复制到后端 `resources/public`，运行测试，生成 `backend/target/java-server-1.0-SNAPSHOT.jar`。课程 JAR 默认选择 mysql；仅在本地演示时显式运行：
 
 ```bash
-java -jar backend/target/java-server-1.0-SNAPSHOT.jar --spring.profiles.active=demo
+source scripts/java-env.sh && java -jar backend/target/java-server-1.0-SNAPSHOT.jar --spring.profiles.active=demo
 ```
 
 打开 <http://localhost:22222>。直接运行 JAR 不会自动读取项目根目录 `.env`；连接 MySQL 时需先加载环境变量。前端生产请求使用 `/api`、`/auth` 同源地址，Vite 代理只在开发时使用。
@@ -129,6 +128,6 @@ bash scripts/source-zip.sh
 
 运行 `bash scripts/package-demo.sh` 会重新构建并生成 `artifacts/sdu-venue-demo.zip`。包中包含集成前端的 JAR、Windows 与 Mac/Linux 启动文件和运行说明，不包含真实数据库密码或已有用户数据。
 
-老师需安装 Java 21，解压到可写目录后，Windows 双击 `start-windows.bat`；Mac 可双击 `start-mac.command`，或在终端运行 `bash start-mac.command`；Linux 运行 `bash start-linux.sh`。保持窗口开启，在浏览器打开 <http://127.0.0.1:22222>。无需单独安装 Node、Maven 或 MySQL。首次启动自动创建本地演示库、三个账号、14 个场馆及演示预约，后续重启保留数据。
+老师需安装 Java 21，解压到可写目录后，Windows 双击 `start-windows.bat`；Mac 可双击 `start-mac.command`，或在终端运行 `bash start-mac.command`；Linux 运行 `bash start-linux.sh`。保持窗口开启，在浏览器打开 <http://127.0.0.1:22222>。无需单独安装 Node、Maven 或 MySQL。首次启动自动创建本地演示库、三个账号、20 个场馆及演示预约，后续重启保留数据。
 
 演示包与课程源码包分别提供。课程要求源码包不包含 JAR；在线验收仍需指定 JAR、学校 MySQL、结构迁移与连接密码，不能用 H2 演示包替代。给老师运行的详细步骤见 `docs/老师运行说明.md`。

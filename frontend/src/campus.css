@@ -566,6 +566,22 @@ textarea:focus {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.directory-name-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.directory-name-heading .directory-favorite {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+}
+.directory-favorite[aria-pressed="true"] {
+  color: var(--green);
+}
+.directory-favorite[aria-pressed="true"] svg {
+  fill: currentColor;
+}
 .directory-name strong {
   display: block;
   margin-bottom: 4px;

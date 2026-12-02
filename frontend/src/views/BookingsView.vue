@@ -1,18 +1,21 @@
 <script setup lang="ts">
 import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Search, ArrowUpRight } from 'lucide-vue-next'
+import { Search, ArrowUpRight, Download, RotateCcw } from 'lucide-vue-next'
+import BookingModal from '../components/BookingModal.vue'
 import BookingTable from '../components/BookingTable.vue'
 import { request } from '../api'
-import { user } from '../state'
-import type { Booking, BookingStatus } from '../types'
-import { statusLabels } from '../types'
+import { notify, user } from '../state'
+import type { Booking, BookingStatus, Venue } from '../types'
+import { hourText, localDate, statusLabels } from '../types'
 const bookings = ref<Booking[]>([]),
   status = ref('ALL'),
   query = ref(''),
   loading = ref(true),
   error = ref(''),
   refreshError = ref('')
+const repeatSelection = ref<{ venue: Venue; booking: Booking } | null>(null)
+const openingBooking = ref<number | null>(null)
 const route = useRoute()
 watch(
   () => route.query.status,
@@ -61,6 +64,59 @@ async function refresh() {
     if (version === refreshVersion) refreshError.value = (e as Error).message
   }
 }
+
+async function repeatBooking(booking: Booking) {
+  if (openingBooking.value !== null || user.value?.role !== 'STUDENT') return
+  const accountId = user.value.id
+  openingBooking.value = booking.id
+  try {
+    const venues = await request<Venue[]>('/api/venues')
+    if (user.value?.id !== accountId) return
+    const venue = venues.find((item) => item.id === booking.venueId)
+    if (!venue?.enabled) {
+      notify('该场馆目前无法预约，请选择其他场馆', true)
+      return
+    }
+    repeatSelection.value = { venue, booking }
+  } catch (e) {
+    notify((e as Error).message, true)
+  } finally {
+    openingBooking.value = null
+  }
+}
+
+function csvCell(value: string | number) {
+  const text = String(value)
+  // Keep spreadsheet apps from interpreting user-entered text as a formula.
+  const safe = /^[\t\r\n]|^\s*[=+\-@＝＋－＠]/u.test(text) ? `'${text}` : text
+  return `"${safe.replaceAll('"', '""')}"`
+}
+
+function exportBookings() {
+  if (user.value?.role !== 'ADMIN' || loading.value || error.value || !filtered.value.length) return
+  const rows = [
+    ['预约编号', '场馆', '位置', '预约人', '日期', '开始时间', '结束时间', '人数', '用途', '状态'],
+    ...filtered.value.map((booking) => [
+      booking.id,
+      booking.venueName,
+      booking.location,
+      booking.userName,
+      booking.date,
+      hourText(booking.startHour),
+      hourText(booking.startHour + booking.durationHours),
+      booking.participants,
+      booking.purpose,
+      statusLabels[booking.status],
+    ]),
+  ]
+  const csv = rows.map((row) => row.map(csvCell).join(',')).join('\r\n')
+  const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `预约记录-${localDate()}.csv`
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 </script>
 <template>
   <div class="page-heading">
@@ -70,6 +126,15 @@ async function refresh() {
     <RouterLink v-if="user?.role === 'STUDENT'" to="/venues" class="button primary"
       >新建预约<ArrowUpRight :size="17"
     /></RouterLink>
+    <button
+      v-else-if="user?.role === 'ADMIN'"
+      type="button"
+      class="button secondary"
+      :disabled="loading || !!error || !filtered.length"
+      @click="exportBookings"
+    >
+      <Download :size="17" aria-hidden="true" />导出筛选结果
+    </button>
   </div>
   <section class="panel bookings-panel">
     <div class="bookings-toolbar">
@@ -103,8 +168,22 @@ async function refresh() {
     <div v-else-if="loading" class="loading-state">正在加载预约…</div>
     <template v-else>
       <p v-if="refreshError" class="form-error" role="status">刷新预约失败。{{ refreshError }}</p>
-      <BookingTable :bookings="filtered" @updated="updated" @refresh="refresh" />
+      <BookingTable :bookings="filtered" @updated="updated" @refresh="refresh">
+        <template v-if="user?.role === 'STUDENT'" #extra-action="{ booking, busy }">
+          <button type="button" :disabled="busy || openingBooking !== null" @click="repeatBooking(booking)">
+            <RotateCcw :size="14" aria-hidden="true" />
+            {{ openingBooking === booking.id ? '正在查询…' : '再次预约' }}
+          </button>
+        </template>
+      </BookingTable>
     </template>
   </section>
   <p class="page-note">预约以审核结果为准；可在时段开始前取消。签到开放时间为开始前 15 分钟至时段结束前。</p>
+  <BookingModal
+    v-if="repeatSelection"
+    :venue="repeatSelection.venue"
+    :previous-booking="repeatSelection.booking"
+    @booked="refresh"
+    @close="repeatSelection = null"
+  />
 </template>
