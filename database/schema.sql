@@ -8,24 +8,45 @@ CREATE TABLE IF NOT EXISTS app_user (
   role VARCHAR(16) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS campus (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(20) NOT NULL UNIQUE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT IGNORE INTO campus (name) VALUES
+  ('中心校区'), ('洪家楼校区'), ('趵突泉校区'), ('千佛山校区'),
+  ('兴隆山校区'), ('软件园校区'), ('威海校区'), ('青岛校区');
+
 CREATE TABLE IF NOT EXISTS venue (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(60) NOT NULL,
   category VARCHAR(20) NOT NULL,
   campus VARCHAR(20) NOT NULL DEFAULT '中心校区',
+  campus_id BIGINT NULL,
   location VARCHAR(100) NOT NULL,
   description VARCHAR(500) NOT NULL,
   capacity INT NOT NULL,
   open_hour INT NOT NULL,
   close_hour INT NOT NULL,
   enabled BIT NOT NULL,
-  theme VARCHAR(20) NOT NULL
+  theme VARCHAR(20) NOT NULL,
+  CONSTRAINT fk_venue_campus FOREIGN KEY (campus_id) REFERENCES campus(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS court (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  venue_id BIGINT NOT NULL,
+  name VARCHAR(40) NOT NULL,
+  enabled BIT NOT NULL,
+  CONSTRAINT uk_court_venue_name UNIQUE (venue_id, name),
+  CONSTRAINT fk_court_venue FOREIGN KEY (venue_id) REFERENCES venue(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS booking (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT NOT NULL,
   venue_id BIGINT NOT NULL,
+  court_id BIGINT NULL,
   booking_date DATE NOT NULL,
   start_hour INT NOT NULL,
   duration_hours INT NOT NULL DEFAULT 1,
@@ -36,7 +57,32 @@ CREATE TABLE IF NOT EXISTS booking (
   checked_in_at DATETIME(6) NULL,
   CONSTRAINT fk_booking_user FOREIGN KEY (user_id) REFERENCES app_user(id),
   CONSTRAINT fk_booking_venue FOREIGN KEY (venue_id) REFERENCES venue(id),
+  CONSTRAINT fk_booking_court FOREIGN KEY (court_id) REFERENCES court(id),
   INDEX idx_booking_slot (venue_id, booking_date, start_hour)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS slot_occupancy (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  booking_id BIGINT NOT NULL,
+  court_id BIGINT NOT NULL,
+  slot_date DATE NOT NULL,
+  slot_hour INT NOT NULL,
+  CONSTRAINT uk_court_slot UNIQUE (court_id, slot_date, slot_hour),
+  CONSTRAINT fk_occupancy_booking FOREIGN KEY (booking_id) REFERENCES booking(id),
+  CONSTRAINT fk_occupancy_court FOREIGN KEY (court_id) REFERENCES court(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS booking_event (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  booking_id BIGINT NOT NULL,
+  actor_id BIGINT NOT NULL,
+  action VARCHAR(16) NOT NULL,
+  from_status VARCHAR(20) NULL,
+  to_status VARCHAR(20) NOT NULL,
+  created_at DATETIME(6) NOT NULL,
+  CONSTRAINT fk_event_booking FOREIGN KEY (booking_id) REFERENCES booking(id),
+  CONSTRAINT fk_event_actor FOREIGN KEY (actor_id) REFERENCES app_user(id),
+  INDEX idx_booking_event_history (booking_id, created_at, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- 消息保留接收者及关联业务标识，避免与预约业务的锁顺序发生冲突。

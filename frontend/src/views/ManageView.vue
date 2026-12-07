@@ -5,6 +5,8 @@ import type { Venue } from '../types'
 import { categories, hourText, campuses, venueLocation } from '../types'
 import { request } from '../api'
 import { notify } from '../state'
+import CourtManager from '../components/CourtManager.vue'
+const managedVenue = ref<Venue>()
 const venues = ref<Venue[]>([]),
   loading = ref(true),
   error = ref(''),
@@ -107,6 +109,7 @@ async function save() {
               >
             </td>
             <td class="align-right">
+              <button class="edit-button" @click="managedVenue = v">场地管理</button>
               <button class="edit-button" @click="edit(v)"><Pencil :size="14" />编辑</button>
             </td>
           </tr>
@@ -114,6 +117,7 @@ async function save() {
       </table>
     </div>
   </section>
+  <CourtManager v-if="managedVenue" :venue="managedVenue" @close="managedVenue = undefined" />
   <p class="page-note">
     暂停开放将阻止新预约，已有预约保留，请在预约记录中处理。开放时间调整后，已有预约也会保留。
   </p>

@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import { ref, onMounted, watch, computed } from 'vue'
 import { X, MapPin, Users, Clock3, Check, ArrowRight } from 'lucide-vue-next'
-import type { Booking, Venue, Slot } from '../types'
+import type { Booking, Court, Venue, Slot } from '../types'
 import { hourText, localDate, bookingPurposes, venueLocation } from '../types'
 import { request } from '../api'
 import { notify, user } from '../state'
 const canBook = computed(() => user.value?.role === 'STUDENT')
 const props = defineProps<{
   venue: Venue
-  previousBooking?: Pick<Booking, 'participants' | 'purpose' | 'durationHours'>
+  previousBooking?: Pick<Booking, 'participants' | 'purpose' | 'durationHours' | 'courtId'>
 }>()
 const emit = defineEmits<{ close: []; booked: [] }>()
+const courts = ref<Court[]>([])
+const courtId = ref<number | null>(null)
+const loadingCourts = ref(true)
+const courtError = ref('')
 const dialog = ref<HTMLDialogElement>(),
   date = ref(localDate()),
   hour = ref<number | null>(null),
@@ -44,7 +48,7 @@ const canSubmit = computed(
   () =>
     canBook.value &&
     props.venue.enabled &&
-    !loading.value &&
+    !loading.value && !loadingCourts.value && !courtError.value &&
     !busy.value &&
     hour.value !== null &&
     selectable(hour.value),
@@ -60,7 +64,8 @@ async function loadSlots() {
   if (!selectedDate) return
 
   try {
-    const result = await request<Slot[]>(`/api/venues/${props.venue.id}/slots?date=${selectedDate}`)
+    const courtQuery = courtId.value === null ? '' : `&courtId=${courtId.value}`
+    const result = await request<Slot[]>(`/api/venues/${props.venue.id}/slots?date=${selectedDate}${courtQuery}`)
     if (id === loadId) slots.value = result
   } catch (e) {
     if (id === loadId) slotError.value = (e as Error).message
@@ -69,10 +74,10 @@ async function loadSlots() {
   }
 }
 watch(
-  date,
+  [date, courtId],
   () => {
     submitError.value = ''
-    void loadSlots()
+    if (!loadingCourts.value && !courtError.value) void loadSlots()
   },
   { flush: 'sync' },
 )
@@ -88,9 +93,24 @@ function label(s: Slot) {
   if (!canBook.value || s.status !== 'AVAILABLE') return slotLabel[s.status]
   return selectable(s.hour) ? '可预约' : '连续时段不足'
 }
+async function loadCourts() {
+  loadingCourts.value = true
+  courtError.value = ''
+  try {
+    courts.value = await request<Court[]>(`/api/venues/${props.venue.id}/courts`)
+    courtId.value = courts.value.find(court => court.id === props.previousBooking?.courtId && court.enabled)?.id
+      ?? courts.value.find(court => court.enabled)?.id ?? courts.value[0]?.id ?? null
+  } catch (e) {
+    courtError.value = (e as Error).message
+    loading.value = false
+  } finally {
+    loadingCourts.value = false
+  }
+  if (!courtError.value) await loadSlots()
+}
 onMounted(() => {
   dialog.value?.showModal()
-  void loadSlots()
+  void loadCourts()
 })
 function close() {
   if (!busy.value) emit('close')
@@ -104,6 +124,7 @@ async function submit() {
       method: 'POST',
       body: JSON.stringify({
         venueId: props.venue.id,
+        courtId: courtId.value,
         date: date.value,
         startHour: hour.value,
         durationHours: durationHours.value,
@@ -146,6 +167,14 @@ const slotLabel = { AVAILABLE: '可预约', BUSY: '已占用', EXPIRED: '已过�
     </div>
     <p class="venue-description">{{ venue.description }}</p>
     <form :aria-busy="busy" @submit.prevent="submit">
+      <label v-if="!courtError && courts.length" class="form-field">
+        选择场地
+        <select v-model.number="courtId" :disabled="busy || loadingCourts">
+          <option v-for="court in courts" :key="court.id" :value="court.id">
+            {{ court.name }}{{ court.enabled ? '' : '（暂停预约）' }}
+          </option>
+        </select>
+      </label>
       <label class="form-field"
         >选择日期<input
           v-model="date"
@@ -168,7 +197,11 @@ const slotLabel = { AVAILABLE: '可预约', BUSY: '已占用', EXPIRED: '已过�
           ><i class="legend-square"></i>{{ canBook ? `连续 ${durationHours} 小时` : '每格 1 小时' }}</span
         >
       </div>
-      <div v-if="loading" class="inline-loading">正在查询可用时段…</div>
+      <div v-if="courtError">
+        <p class="form-error" role="alert">{{ courtError }}</p>
+        <button type="button" class="button secondary" @click="loadCourts">重试加载场地</button>
+      </div>
+      <div v-else-if="loading || loadingCourts" class="inline-loading">正在查询可用时段…</div>
       <div v-else-if="slotError">
         <p class="form-error" role="alert">{{ slotError }}</p>
         <button type="button" class="button secondary" :disabled="busy" @click="loadSlots">重试查询时段</button>

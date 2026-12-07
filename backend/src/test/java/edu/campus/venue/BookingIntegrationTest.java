@@ -40,17 +40,60 @@ class BookingIntegrationTest {
     @Autowired NotificationRepository notifications;
     @Autowired VenueReviewRepository reviews;
     @Autowired NotificationService inbox;
+    @Autowired CourtRepository courts;
+    @Autowired CampusRepository campuses;
+    @Autowired SlotOccupancyRepository occupancy;
+    @Autowired BookingEventRepository events;
     @Autowired PasswordEncoder encoder;
     Venue venue;
     LocalDate tomorrow = LocalDate.of(2026, 10, 27);
     @BeforeEach void setup() {
-        notifications.deleteAll(); reviews.deleteAll(); bookings.deleteAll(); venues.deleteAll(); users.deleteAll();
+        notifications.deleteAll(); reviews.deleteAll(); occupancy.deleteAll(); events.deleteAll();
+        bookings.deleteAll(); courts.deleteAll(); venues.deleteAll(); users.deleteAll(); campuses.deleteAll();
+        campuses.saveAll(List.of(new Campus("中心校区"), new Campus("兴隆山校区"), new Campus("青岛校区")));
         users.save(new AppUser("admin", encoder.encode("Admin123!"), "管理员", "ADMIN"));
         users.save(new AppUser("student", encoder.encode("Student123!"), "学生甲", "STUDENT"));
         users.save(new AppUser("student2", encoder.encode("Student123!"), "学生乙", "STUDENT"));
         venue = venues.save(new Venue("测试羽毛球场", "羽毛球", "测试体育馆", "测试场馆", 4, 8, 22, "court"));
     }
     ApiModels.BookingRequest requestAt(int hour) { return new ApiModels.BookingRequest(venue.id, tomorrow, hour, 1, 2, "双打练习"); }
+
+    @Test void courtsBookIndependentlyAndCancellationKeepsAuditHistory() throws Exception {
+        var first = courts.save(new Court(venue, Court.DEFAULT_NAME));
+        var second = courts.save(new Court(venue, "2 号场"));
+        var firstBooking = service.create("student", new ApiModels.BookingRequest(venue.id, tomorrow, 18, 2, 2, "练球", first.id));
+        assertEquals(List.of(18, 19), occupancy.findByBookingIdOrderBySlotHour(firstBooking.id()).stream().map(slot -> slot.slotHour).toList());
+        var secondBooking = service.create("student2", new ApiModels.BookingRequest(venue.id, tomorrow, 18, 2, 2, "练球", second.id));
+        assertEquals("2 号场", secondBooking.courtName());
+        assertEquals(409, assertThrows(ResponseStatusException.class, () -> service.create("student2",
+                new ApiModels.BookingRequest(venue.id, tomorrow, 19, 1, 2, "练球", first.id))).getStatusCode().value());
+        service.changeStatus("admin", firstBooking.id(), "approve");
+        service.changeStatus("student", firstBooking.id(), "cancel");
+        assertTrue(occupancy.findByBookingIdOrderBySlotHour(firstBooking.id()).isEmpty());
+        assertEquals("AVAILABLE", service.slots(venue.id, tomorrow, first.id).stream().filter(s -> s.hour() == 19).findFirst().orElseThrow().status());
+        assertEquals("BUSY", service.slots(venue.id, tomorrow, second.id).stream().filter(s -> s.hour() == 19).findFirst().orElseThrow().status());
+        mvc.perform(get("/api/bookings/" + firstBooking.id() + "/events").with(user("student").roles("STUDENT")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[1].actorName").value("管理员"))
+                .andExpect(jsonPath("$[1].fromStatus").value("PENDING"))
+                .andExpect(jsonPath("$[1].toStatus").value("APPROVED"))
+                .andExpect(jsonPath("$[2].toStatus").value("CANCELLED"));
+        mvc.perform(get("/api/bookings/" + firstBooking.id() + "/events").with(user("student2").roles("STUDENT")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test void expiredBookingReleasesItsRemainingOccupiedHourForRebooking() {
+        var court = courts.save(new Court(venue, Court.DEFAULT_NAME));
+        var today = tomorrow.minusDays(1);
+        Booking expired = saveBooking("student", today, 8, 2, Booking.Status.PENDING);
+        expired.court = court;
+        bookings.save(expired);
+        occupancy.saveAll(List.of(new SlotOccupancy(expired, 8), new SlotOccupancy(expired, 9)));
+        var replacement = service.create("student2", new ApiModels.BookingRequest(venue.id, today, 9, 1, 2, "练球", court.id));
+        assertTrue(occupancy.findByBookingIdOrderBySlotHour(expired.id).isEmpty());
+        assertEquals(9, occupancy.findByBookingIdOrderBySlotHour(replacement.id()).getFirst().slotHour);
+        assertEquals("EXPIRED", service.list("student").getFirst().status());
+    }
 
     @Test void bookingMessagesBelongToRecipientsAndPersistReadState() throws Exception {
         long bookingId = service.create("student", requestAt(18)).id();

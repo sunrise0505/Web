@@ -22,6 +22,11 @@
 | POST | /api/bookings/{id}/check-in | 仅预约学生本人，在签到时间窗内签到；管理员返回 403 |
 | POST | /api/admin/venues | 管理员新增场馆 |
 | PUT | /api/admin/venues/{id} | 管理员修改场馆 |
+| GET | /api/venues/{id}/courts | 场馆内的场地列表 |
+| GET | /api/venues/{id}/slots?date=2026-10-27&courtId=1 | 查询选中场地的状态，省略 courtId 时查询默认场地 |
+| POST | /api/admin/venues/{id}/courts | 新增场地，参数 `{name}` |
+| PUT | /api/admin/venues/{id}/courts/{courtId} | 开放或暂停场地，参数 `{enabled}` |
+| GET | /api/bookings/{id}/events | 管理员或预约本人查看操作记录 |
 | GET | /api/notifications?page=0&unreadOnly=false | 当前账号消息分页及未读总数 |
 | GET | /api/notifications/unread-count | 当前账号未读消息数量 `{count}` |
 | POST | /api/notifications/{id}/read | 当前账号的单条消息设为已读，返回 204 |
@@ -39,6 +44,8 @@
 ```json
 {"venueId":1,"date":"2026-10-27","startHour":18,"durationHours":2,"participants":4,"purpose":"羽毛球双打练习"}
 ```
+
+预约请求也可携带 `courtId`，省略时选择默认场地。场馆列表返回 `campusId`，预约响应返回 `courtId` 和 `courtName`。
 
 所有修改请求在 `headerName` 对应的请求头中携带 CSRF `token`。POST 登录使用 `application/x-www-form-urlencoded`，其他带请求体的接口使用 `application/json`。
 
