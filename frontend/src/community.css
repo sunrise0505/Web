@@ -106,6 +106,16 @@
 .rating-options { display: flex; flex-wrap: wrap; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .rating-options label { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 6px; }
 .rating-options label.selected { background: #f7e8ec; color: #771831; }
+.booking-event-list { list-style: none; padding: 0; margin: 12px 0; }
+.booking-event-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 0;
+  border-top: 1px solid #eee4dc;
+}
+.booking-event-list > li small { flex-basis: 100%; color: #6a555a; }
 @media (max-width: 620px) {
   .community-intro, .community-toolbar, .community-pagination, .review-list > li, .notification-list > li { padding: 12px; }
   .community-intro { flex-wrap: wrap; }

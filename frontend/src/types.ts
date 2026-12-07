@@ -9,6 +9,7 @@ export interface Venue {
   name: string
   category: string
   campus: string
+  campusId?: number | null
   location: string
   description: string
   capacity: number
@@ -23,6 +24,8 @@ export interface Booking {
   id: number
   venueId: number
   venueName: string
+  courtId?: number | null
+  courtName?: string
   location: string
   userName: string
   date: string
@@ -33,6 +36,19 @@ export interface Booking {
   status: BookingStatus
   createdAt: string
   availableActions: BookingAction[]
+}
+export interface Court {
+  id: number
+  name: string
+  enabled: boolean
+}
+export interface BookingEvent {
+  id: number
+  actorName: string
+  action: BookingAction | 'create'
+  fromStatus: BookingStatus | null
+  toStatus: BookingStatus
+  createdAt: string
 }
 export interface Slot {
   hour: number

@@ -1,13 +1,37 @@
 <script setup lang="ts">
 import { ref, onUnmounted } from 'vue'
 import { CalendarDays, Check, X, Ban, LogIn, CircleAlert } from 'lucide-vue-next'
-import type { Booking, BookingAction } from '../types'
+import type { Booking, BookingAction, BookingEvent } from '../types'
+import { displayTime } from '../community'
 import { hourText, statusLabels } from '../types'
 import { user, notify } from '../state'
 import { request } from '../api'
 withDefaults(defineProps<{ bookings: Booking[]; showActions?: boolean }>(), { showActions: true })
 const emit = defineEmits<{ updated: [booking: Booking]; refresh: [] }>()
 const busy = ref<number | null>(null)
+const historyDialog = ref<HTMLDialogElement>()
+const historyBooking = ref<Booking>()
+const history = ref<BookingEvent[]>([])
+const historyLoading = ref(false)
+const historyError = ref('')
+const eventLabels = { create: '提交预约', approve: '审核通过', reject: '拒绝预约', cancel: '取消预约', 'check-in': '签到' }
+let historyRequest = 0
+async function openHistory(booking: Booking) {
+  const version = ++historyRequest
+  historyBooking.value = booking
+  history.value = []
+  historyError.value = ''
+  historyLoading.value = true
+  if (!historyDialog.value?.open) historyDialog.value?.showModal()
+  try {
+    const result = await request<BookingEvent[]>(`/api/bookings/${booking.id}/events`)
+    if (historyRequest === version) history.value = result
+  } catch (error) {
+    if (historyRequest === version) historyError.value = (error as Error).message
+  } finally {
+    if (historyRequest === version) historyLoading.value = false
+  }
+}
 const confirmDialog = ref<HTMLDialogElement>()
 const pendingAction = ref<{ booking: Booking; action: 'cancel' | 'reject' } | null>(null)
 const refreshTimer = setInterval(() => {
@@ -67,7 +91,7 @@ function confirm() {
         <tr v-for="b in bookings" :key="b.id">
           <td class="booking-name">
             <strong>{{ b.venueName }}</strong
-            ><small>{{ b.purpose }}</small>
+            ><small>{{ b.courtName }} · {{ b.purpose }}</small>
           </td>
           <td class="booking-time">
             <span>{{ b.date }}</span
@@ -110,17 +134,32 @@ function confirm() {
                 <Ban :size="13" />取消
               </button>
               <slot name="extra-action" :booking="b" :busy="busy !== null" />
-              <span
-                v-if="!$slots['extra-action'] && !b.availableActions?.length && !(b.status === 'APPROVED' && user?.role === 'STUDENT')"
-                class="muted"
-                >—</span
-              >
+              <button type="button" class="subtle" @click="openHistory(b)">操作记录</button>
             </div>
           </td>
         </tr>
       </tbody>
     </table>
   </div>
+  <dialog ref="historyDialog" class="venue-dialog" @close="historyRequest++">
+    <div class="modal-header">
+      <h2>预约操作记录</h2>
+      <button type="button" class="icon-button" aria-label="关闭操作记录" @click="historyDialog?.close()"><X :size="19" /></button>
+    </div>
+    <p v-if="historyBooking" class="muted">{{ historyBooking.venueName }} · {{ historyBooking.courtName }} · 预约 #{{ historyBooking.id }}</p>
+    <p v-if="historyLoading" role="status">正在加载操作记录…</p>
+    <p v-else-if="historyError" class="form-error" role="alert">{{ historyError }}
+      <button v-if="historyBooking" type="button" class="button secondary" @click="openHistory(historyBooking)">重试</button>
+    </p>
+    <p v-else-if="!history.length" class="muted">这条预约暂无操作记录。旧预约保留原状态。</p>
+    <ol v-else class="booking-event-list">
+      <li v-for="event in history" :key="event.id">
+        <strong>{{ eventLabels[event.action] }}</strong>
+        <span>{{ event.actorName }} · {{ displayTime(event.createdAt) }}</span>
+        <small>{{ event.fromStatus ? statusLabels[event.fromStatus] + ' → ' : '' }}{{ statusLabels[event.toStatus] }}</small>
+      </li>
+    </ol>
+  </dialog>
   <dialog ref="confirmDialog" class="confirm-dialog" @close="pendingAction = null">
     <div class="modal-header">
       <CircleAlert :size="25" /><button

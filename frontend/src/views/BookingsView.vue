@@ -102,10 +102,11 @@ function csvCell(value: string | number) {
 function exportBookings() {
   if (user.value?.role !== 'ADMIN' || loading.value || error.value || !filtered.value.length) return
   const rows = [
-    ['预约编号', '场馆', '位置', '预约人', '日期', '开始时间', '结束时间', '人数', '用途', '状态'],
+    ['预约编号', '场馆', '场地', '位置', '预约人', '日期', '开始时间', '结束时间', '人数', '用途', '状态'],
     ...filtered.value.map((booking) => [
       booking.id,
       booking.venueName,
+      booking.courtName ?? '默认场地',
       booking.location,
       booking.userName,
       booking.date,

@@ -10,6 +10,7 @@ public class Booking {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) public Long id;
     @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "user_id") public AppUser user;
     @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "venue_id") public Venue venue;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "court_id") public Court court;
     @Column(name = "booking_date", nullable = false) public LocalDate date;
     @Column(nullable = false) public int startHour;
     @org.hibernate.annotations.ColumnDefault("1")

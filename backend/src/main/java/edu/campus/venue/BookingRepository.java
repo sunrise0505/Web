@@ -15,6 +15,10 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
     List<Booking> findByVenueIdAndDate(Long venueId, LocalDate date);
     List<Booking> findByUserIdAndDate(Long userId, LocalDate date);
 
+    @Modifying
+    @Query("update Booking b set b.court = :court where b.venue.id = :venueId and b.court is null")
+    void assignLegacyCourt(@Param("venueId") Long venueId, @Param("court") Court court);
+
     @EntityGraph(attributePaths = {"user", "venue"})
     List<Booking> findFirst5ByOrderByCreatedAtDescIdDesc();
 
