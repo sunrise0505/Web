@@ -1,5 +1,6 @@
 -- 在课程分配的 java_1_11 数据库执行。只创建项目表，不创建或删除数据库。
 -- 不包含示例账号；首次初始化账号见 README 的 APP_SEED_ENABLED 说明。
+-- 头像、个人资料、预约操作和校园服务表由后端课程模式启动时应用 backend/src/main/resources/db/ 下的增量 SQL 创建。
 CREATE TABLE IF NOT EXISTS app_user (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   username VARCHAR(40) NOT NULL UNIQUE,

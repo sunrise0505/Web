@@ -14,4 +14,7 @@ public class AppUser {
     AppUser(String username, String passwordHash, String displayName, String role) {
         this.username = username; this.passwordHash = passwordHash; this.displayName = displayName; this.role = role;
     }
+
+    public Long getId() { return id; }
+    public String getDisplayName() { return displayName; }
 }

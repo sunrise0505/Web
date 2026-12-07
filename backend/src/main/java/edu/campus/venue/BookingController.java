@@ -15,6 +15,9 @@ public class BookingController {
     @GetMapping("/{id}/events") List<ApiModels.BookingEventView> history(Principal p, @PathVariable Long id) {
         return bookings.history(p.getName(), id);
     }
+    @GetMapping("/{id}/history") List<ApiModels.LegacyBookingEventView> legacyHistory(Principal p, @PathVariable Long id) {
+        return bookings.legacyHistory(p.getName(), id);
+    }
     @PostMapping @ResponseStatus(CREATED)
     ApiModels.BookingView create(Principal p, @Valid @RequestBody ApiModels.BookingRequest r) { return bookings.create(p.getName(), r); }
     @PostMapping("/{id}/{action}")

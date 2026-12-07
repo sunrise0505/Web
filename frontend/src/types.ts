@@ -3,6 +3,7 @@ export interface User {
   username: string
   displayName: string
   role: 'ADMIN' | 'STUDENT'
+  hasAvatar: boolean
 }
 export interface Venue {
   id: number
@@ -36,6 +37,12 @@ export interface Booking {
   status: BookingStatus
   createdAt: string
   availableActions: BookingAction[]
+}
+export interface Statistics {
+  startDate: string
+  endDate: string
+  daily: { date: string; count: number }[]
+  campuses: { name: string; venueCount: number; openCount: number; bookingCount: number }[]
 }
 export interface Court {
   id: number

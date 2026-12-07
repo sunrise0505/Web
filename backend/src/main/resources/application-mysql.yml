@@ -6,6 +6,10 @@ spring:
     hikari:
       minimum-idle: 1
       maximum-pool-size: 5
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/review-features.sql,classpath:db/campus-services.sql
   jpa:
     hibernate:
       ddl-auto: validate

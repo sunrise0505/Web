@@ -40,5 +40,12 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     if (response.status === 403) resetCsrf()
     throw new ApiError(body.message || body.detail || '操作失败，请重试', response.status)
   }
-  return response.status === 204 ? (undefined as T) : response.json()
+  if (response.status === 204) return undefined as T
+  const text = await response.text()
+  if (!text.trim()) return undefined as T
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    throw new Error('服务器返回的数据格式不正确，请稍后重试')
+  }
 }

@@ -5,6 +5,7 @@ import java.util.*;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,10 +14,15 @@ import org.springframework.transaction.annotation.Transactional;
 @ConditionalOnProperty(name = "app.seed-enabled", havingValue = "true")
 public class SeedData implements CommandLineRunner {
     private final UserRepository users; private final VenueRepository venues; private final BookingRepository bookings;
+    private final EquipmentRepository equipment;
+    private final CampusActivityRepository activities;
     private final PasswordEncoder encoder; private final Clock clock; private final Environment env;
     private final CampusRepository campuses; private final CourtRepository courts;
-    public SeedData(UserRepository users, VenueRepository venues, BookingRepository bookings, PasswordEncoder encoder, Clock clock, Environment env, CampusRepository campuses, CourtRepository courts) {
-        this.users = users; this.venues = venues; this.bookings = bookings; this.encoder = encoder; this.clock = clock; this.env = env;
+    public SeedData(UserRepository users, VenueRepository venues, BookingRepository bookings, EquipmentRepository equipment,
+                    CampusActivityRepository activities, PasswordEncoder encoder, Clock clock, Environment env,
+                    CampusRepository campuses, CourtRepository courts) {
+        this.users = users; this.venues = venues; this.bookings = bookings; this.equipment = equipment;
+        this.activities = activities; this.encoder = encoder; this.clock = clock; this.env = env;
         this.campuses = campuses; this.courts = courts;
     }
     @Override @Transactional public void run(String... args) {
@@ -40,10 +46,9 @@ public class SeedData implements CommandLineRunner {
             defaultCourts.put(venue.id, court);
             bookings.assignLegacyCourt(venue.id, court);
         }
-        if (existing) return; // 已有库只补齐目录，保留场馆配置、账号及预约。
-        // 历史演示记录只在本地 demo profile 下生成，不写入课程数据库。
-        boolean demo = env.getActiveProfiles().length == 0 || Arrays.asList(env.getActiveProfiles()).contains("demo");
-        if (!demo) return;
+        if (!env.acceptsProfiles(Profiles.of("demo"))) return;
+        seedCampusServices(venues.findAll());
+        if (existing) return;
         courts.save(new Court(items.getFirst(), "2 号场"));
         AppUser student = users.findByUsername("student").orElseThrow();
         AppUser other = users.findByUsername("student2").orElseThrow();
@@ -57,6 +62,43 @@ public class SeedData implements CommandLineRunner {
         seed(items.get(1), defaultCourts, other, today.plusDays(1), 19, Booking.Status.PENDING, "班级篮球友谊赛");
         seed(items.get(3), defaultCourts, student, today.plusDays(2), 16, Booking.Status.PENDING, "小组力量训练");
     }
+    private void seedCampusServices(List<Venue> catalog) {
+        var court = catalog.stream()
+                .filter(venue -> venue.campus.equals("中心校区") && venue.category.equals("羽毛球"))
+                .findFirst();
+        if (court.isEmpty()) return;
+        Venue venue = court.get();
+        if (equipment.count() == 0) {
+            equipment.saveAll(List.of(
+                    demoEquipment(venue, "羽毛球拍", "双打和日常训练可借用，场馆前台领用。", 12),
+                    demoEquipment(venue, "训练用羽毛球", "按筒借用，领用时与球拍可合并申请。", 8)));
+        }
+        if (activities.count() == 0) {
+            users.findByUsername("admin").ifPresent(organizer -> {
+                CampusActivity activity = new CampusActivity();
+                activity.venue = venue;
+                activity.organizer = organizer;
+                activity.name = "校园羽毛球交流赛";
+                activity.description = "面向在校学生的双打交流活动，请提前十分钟到场集合。";
+                activity.capacity = 24;
+                activity.startsAt = LocalDate.now(clock).plusDays(3).atTime(15, 0);
+                activity.signupDeadline = activity.startsAt.minusDays(1);
+                activity.published = true;
+                activities.save(activity);
+            });
+        }
+    }
+
+    private static Equipment demoEquipment(Venue venue, String name, String description, int stock) {
+        Equipment item = new Equipment();
+        item.venue = venue;
+        item.name = name;
+        item.description = description;
+        item.stock = item.available = stock;
+        item.enabled = true;
+        return item;
+    }
+
     private void seed(Venue v, Map<Long, Court> defaultCourts, AppUser u, LocalDate day, int hour, Booking.Status status, String purpose) {
         Booking b = new Booking(); b.venue = v; b.court = defaultCourts.get(v.id); b.user = u; b.date = day; b.startHour = hour; b.participants = Math.min(4, v.capacity);
         b.status = status; b.purpose = purpose;

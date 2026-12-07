@@ -57,6 +57,18 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
                                                @Param("nowHour") int nowHour, @Param("includedStatuses") Collection<Booking.Status> includedStatuses,
                                                @Param("pending") Booking.Status pending);
 
+    @Query("""
+            select b.date as bookingDate, b.venue.campus as campus, count(b) as bookingCount
+            from Booking b
+            where b.date between :start and :end
+            group by b.date, b.venue.campus
+            """)
+    List<CampusBookingCount> countByDateAndCampus(@Param("start") LocalDate start, @Param("end") LocalDate end);
+
+    interface CampusBookingCount extends DailyBookingCount {
+        String getCampus();
+    }
+
     interface DashboardCounts {
         long getTotalBookings();
         long getPendingBookings();

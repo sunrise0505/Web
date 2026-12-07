@@ -16,11 +16,11 @@ public class BookingService {
     private final BookingRepository bookings;
     private final VenueRepository venues;
     private final UserRepository users;
+    private final BookingEventRepository events;
     private final Clock clock;
     private final NotificationService notifications;
     private final CourtRepository courts;
     private final SlotOccupancyRepository occupancy;
-    private final BookingEventRepository events;
     public BookingService(BookingRepository bookings, VenueRepository venues, UserRepository users, Clock clock,
                           NotificationService notifications, CourtRepository courts,
                           SlotOccupancyRepository occupancy, BookingEventRepository events) {
@@ -137,6 +137,16 @@ public class BookingService {
         }
         return events.findByBookingIdOrderByCreatedAtAscIdAsc(bookingId).stream()
                 .map(ApiModels.BookingEventView::from).toList();
+    }
+    public List<ApiModels.LegacyBookingEventView> legacyHistory(String username, Long id) {
+        AppUser user = currentUser(username);
+        Booking booking = bookings.findById(id).orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "预约不存在"));
+        if (!user.role.equals("ADMIN") && !booking.user.id.equals(user.id)) {
+            throw new ResponseStatusException(FORBIDDEN, "只能查看自己的预约记录");
+        }
+        return events.findByBookingIdOrderByCreatedAtAscIdAsc(id).stream()
+                .map(event -> new ApiModels.LegacyBookingEventView(event.id, event.actor.displayName,
+                        event.actor.role, event.toStatus.name(), event.createdAt)).toList();
     }
     private Court selectCourt(Venue venue, Long courtId) {
         if (courtId == null) return courts.findByVenueIdAndName(venue.id, Court.DEFAULT_NAME).orElse(null);

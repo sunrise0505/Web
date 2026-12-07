@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { Search, ArrowUpRight, Download, RotateCcw } from 'lucide-vue-next'
 import BookingModal from '../components/BookingModal.vue'
 import BookingTable from '../components/BookingTable.vue'
+import BookingHistory from '../components/BookingHistory.vue'
 import { request } from '../api'
 import { notify, user } from '../state'
 import { positiveId } from '../community'
@@ -16,6 +17,7 @@ const bookings = ref<Booking[]>([]),
   error = ref(''),
   refreshError = ref('')
 const repeatSelection = ref<{ venue: Venue; booking: Booking } | null>(null)
+const historySelection = ref<Booking>()
 const openingBooking = ref<number | null>(null)
 const route = useRoute()
 const linkedBooking = computed(() => positiveId(route.query.bookingId))
@@ -182,8 +184,9 @@ function exportBookings() {
     <template v-else>
       <p v-if="refreshError" class="form-error" role="status">刷新预约失败。{{ refreshError }}</p>
       <BookingTable :bookings="filtered" @updated="updated" @refresh="refresh">
-        <template v-if="user?.role === 'STUDENT'" #extra-action="{ booking, busy }">
-          <button type="button" :disabled="busy || openingBooking !== null" @click="repeatBooking(booking)">
+        <template #extra-action="{ booking, busy }">
+          <button type="button" class="subtle" :disabled="busy" @click="historySelection = booking">流程</button>
+          <button v-if="user?.role === 'STUDENT'" type="button" :disabled="busy || openingBooking !== null" @click="repeatBooking(booking)">
             <RotateCcw :size="14" aria-hidden="true" />
             {{ openingBooking === booking.id ? '正在查询…' : '再次预约' }}
           </button>
@@ -192,6 +195,7 @@ function exportBookings() {
     </template>
   </section>
   <p class="page-note">预约以审核结果为准；可在时段开始前取消。签到开放时间为开始前 15 分钟至时段结束前。</p>
+  <BookingHistory v-if="historySelection" :booking="historySelection" @close="historySelection = undefined" />
   <BookingModal
     v-if="repeatSelection"
     :venue="repeatSelection.venue"

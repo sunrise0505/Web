@@ -11,6 +11,10 @@ spring:
     name: campus-venue
   profiles:
     default: '@app.default-profile@'
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 21MB
   jpa:
     open-in-view: false
     properties:

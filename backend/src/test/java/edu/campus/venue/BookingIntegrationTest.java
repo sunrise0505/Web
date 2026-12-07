@@ -1,6 +1,9 @@
 package edu.campus.venue;
 
 import java.time.*;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import javax.imageio.ImageIO;
 import java.util.*;
 import java.util.concurrent.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -9,6 +12,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.*;
 import org.springframework.context.annotation.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -33,9 +38,13 @@ class BookingIntegrationTest {
     }
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired EquipmentRepository equipment;
     @Autowired BookingService service;
     @Autowired VenueRepository venues;
     @Autowired BookingRepository bookings;
+    @Autowired UserAvatarRepository avatars;
+    @Autowired UserProfileRepository profiles;
     @Autowired UserRepository users;
     @Autowired NotificationRepository notifications;
     @Autowired VenueReviewRepository reviews;
@@ -48,7 +57,18 @@ class BookingIntegrationTest {
     Venue venue;
     LocalDate tomorrow = LocalDate.of(2026, 10, 27);
     @BeforeEach void setup() {
-        notifications.deleteAll(); reviews.deleteAll(); occupancy.deleteAll(); events.deleteAll();
+        notifications.deleteAll(); reviews.deleteAll();
+        jdbc.update("delete from password_reset_request");
+        jdbc.update("delete from activity_enrollment");
+        jdbc.update("delete from campus_activity");
+        jdbc.update("delete from equipment_loan_item");
+        jdbc.update("delete from equipment_loan");
+        jdbc.update("delete from equipment");
+        jdbc.update("delete from repair_ticket");
+        occupancy.deleteAll();
+        events.deleteAll();
+        avatars.deleteAll();
+        profiles.deleteAll();
         bookings.deleteAll(); courts.deleteAll(); venues.deleteAll(); users.deleteAll(); campuses.deleteAll();
         campuses.saveAll(List.of(new Campus("中心校区"), new Campus("兴隆山校区"), new Campus("青岛校区")));
         users.save(new AppUser("admin", encoder.encode("Admin123!"), "管理员", "ADMIN"));
@@ -200,6 +220,229 @@ class BookingIntegrationTest {
         mvc.perform(post("/auth/logout").session(session).with(csrf())).andExpect(status().isNoContent());
         assertTrue(session.isInvalid());
     }
+    @Test void bookingHistoryTracksActorsAndProtectsStudentRecords() throws Exception {
+        var booking = service.create("student", requestAt(18));
+        service.changeStatus("admin", booking.id(), "approve");
+        service.changeStatus("student", booking.id(), "cancel");
+
+        String history = "/api/bookings/" + booking.id() + "/history";
+        mvc.perform(get(history).with(user("student").roles("STUDENT")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].actorName").value("学生甲"))
+                .andExpect(jsonPath("$[0].status").value("PENDING"))
+                .andExpect(jsonPath("$[1].actorRole").value("ADMIN"))
+                .andExpect(jsonPath("$[1].status").value("APPROVED"))
+                .andExpect(jsonPath("$[2].status").value("CANCELLED"));
+        mvc.perform(get(history).with(user("student2").roles("STUDENT"))).andExpect(status().isForbidden());
+
+        var legacy = saveBooking("student", tomorrow, 20, 1, Booking.Status.PENDING);
+        mvc.perform(get("/api/bookings/" + legacy.id + "/history").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test void profileAvatarCanBeUpdatedWithoutChangingOtherAccounts() throws Exception {
+        var image = new BufferedImage(32, 24, BufferedImage.TYPE_INT_RGB);
+        var png = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", png);
+        var file = new MockMultipartFile("avatar", "avatar.png", "image/png", png.toByteArray());
+        String endpoint = "/api/profile/avatar";
+        mvc.perform(multipart(endpoint).file(file).with(user("student").roles("STUDENT")).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/auth/me").with(user("student").roles("STUDENT")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.hasAvatar").value(true));
+        mvc.perform(get(endpoint).with(user("student").roles("STUDENT")))
+                .andExpect(status().isOk()).andExpect(content().contentType("image/jpeg"));
+        mvc.perform(get(endpoint).with(user("student2").roles("STUDENT"))).andExpect(status().isNoContent());
+        var invalid = new MockMultipartFile("avatar", "bad.png", "image/png", new byte[]{1, 2, 3});
+        mvc.perform(multipart(endpoint).file(invalid).with(user("student").roles("STUDENT")).with(csrf()))
+                .andExpect(status().isBadRequest());
+        mvc.perform(delete(endpoint).with(user("student").roles("STUDENT")).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/auth/me").with(user("student").roles("STUDENT")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.hasAvatar").value(false));
+    }
+
+    @Test void statisticsGroupsBookingsAndVenuesByCampusForAdmins() throws Exception {
+        saveBooking("student", tomorrow.minusDays(1), 9, 1, Booking.Status.CHECKED_IN);
+        saveBooking("student", tomorrow, 10, 1, Booking.Status.PENDING);
+        mvc.perform(get("/api/admin/statistics").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.daily.length()").value(7))
+                .andExpect(jsonPath("$.daily[6].count").value(1))
+                .andExpect(jsonPath("$.campuses[0].name").value("中心校区"))
+                .andExpect(jsonPath("$.campuses[0].openCount").value(1))
+                .andExpect(jsonPath("$.campuses[0].bookingCount").value(1));
+        mvc.perform(get("/api/admin/statistics").param("days", "14").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/statistics").with(user("student").roles("STUDENT")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/statistics").with(user("student").roles("STUDENT")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.daily.length()").value(7))
+                .andExpect(jsonPath("$.campuses[0].name").value("中心校区"));
+        mvc.perform(get("/api/statistics")).andExpect(status().isUnauthorized());
+    }
+
+    @Test void adminCanResetStudentPassword() throws Exception {
+        mvc.perform(post("/auth/register").with(csrf()).contentType("application/json").content(
+                """
+                {"username":"newstudent","displayName":"新同学","password":"NewStudent123!","email":"old@example.org","role":"ADMIN"}
+                """)).andExpect(status().isCreated());
+
+        var login = mvc.perform(post("/auth/login").with(csrf())
+                .param("username", "newstudent").param("password", "NewStudent123!"))
+                .andExpect(status().isOk()).andReturn();
+        var session = (MockHttpSession) login.getRequest().getSession(false);
+        mvc.perform(get("/auth/me").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("STUDENT"));
+        mvc.perform(put("/api/profile").session(session).with(csrf()).contentType("application/json")
+                .content("""
+                        {"displayName":"新昵称","email":"new@example.org"}
+                        """)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("new@example.org"));
+        mvc.perform(get("/auth/me").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.displayName").value("新昵称"));
+
+        mvc.perform(get("/api/admin/users").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.username == 'newstudent')].email").value("new@example.org"));
+        mvc.perform(post("/auth/password-reset-request").with(csrf()).contentType("application/json")
+                .content("{\"username\":\"newstudent\"}")).andExpect(status().isNoContent());
+        mvc.perform(get("/api/profile/password-reset-status").session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"));
+        mvc.perform(get("/api/admin/users").with(user("admin").roles("ADMIN")))
+                .andExpect(jsonPath("$[?(@.username == 'newstudent')].resetStatus").value("PENDING"));
+        Long studentId = users.findByUsername("newstudent").orElseThrow().id;
+        Long adminId = users.findByUsername("admin").orElseThrow().id;
+        String path = "/api/admin/users/" + studentId + "/reset-password";
+        mvc.perform(post(path).with(user("student").roles("STUDENT")).with(csrf()))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/admin/users/" + adminId + "/reset-password").with(user("admin").roles("ADMIN")).with(csrf()))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(path).with(user("admin").roles("ADMIN")).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/auth/me").session(session)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/auth/login").with(csrf()).param("username", "newstudent").param("password", "NewStudent123!"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/auth/login").with(csrf()).param("username", "newstudent").param("password", "123456"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/profile/password-reset-status").with(user("newstudent").roles("STUDENT")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RESOLVED"));
+    }
+
+    @Test void adminsCanChangeRolesWhileStudentsCannotAndOwnRoleIsProtected() throws Exception {
+        Long studentId = users.findByUsername("student2").orElseThrow().id;
+        Long adminId = users.findByUsername("admin").orElseThrow().id;
+        String path = "/api/admin/users/" + studentId + "/role";
+        String promote = """
+                {"role":"ADMIN"}
+                """;
+        mvc.perform(put(path).with(user("student").roles("STUDENT")).with(csrf())
+                .contentType("application/json").content(promote)).andExpect(status().isForbidden());
+        mvc.perform(put("/api/admin/users/" + adminId + "/role").with(user("admin").roles("ADMIN")).with(csrf())
+                .contentType("application/json").content("""
+                        {"role":"STUDENT"}
+                        """)).andExpect(status().isBadRequest());
+        mvc.perform(put(path).with(user("admin").roles("ADMIN")).with(csrf())
+                .contentType("application/json").content(promote)).andExpect(status().isNoContent());
+        assertEquals("ADMIN", users.findById(studentId).orElseThrow().role);
+    }
+
+    @Test void repairsArePrivateAndAdminsCanCompleteTheWorkOrder() throws Exception {
+        String endpoint = "/api/repairs";
+        var created = mvc.perform(post(endpoint).with(user("student").roles("STUDENT")).with(csrf())
+                .contentType("application/json").content(json.writeValueAsString(Map.of("venueId", venue.id,
+                        "title", "照明故障", "category", "照明故障", "description", "东侧顶灯不亮"))))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("SUBMITTED")).andReturn();
+        long ticket = json.readTree(created.getResponse().getContentAsString()).get("id").asLong();
+        mvc.perform(get(endpoint).with(user("student2").roles("STUDENT")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(post(endpoint + "/" + ticket + "/cancel").with(user("student2").roles("STUDENT")).with(csrf()))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/admin/repairs/" + ticket + "/accept").with(user("admin").roles("ADMIN")).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PROCESSING"));
+        mvc.perform(post("/api/admin/repairs/" + ticket + "/resolve").with(user("admin").roles("ADMIN")).with(csrf())
+                .contentType("application/json").content("""
+                        {"result":"已更换灯管"}
+                        """)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.result").value("已更换灯管"))
+                .andExpect(jsonPath("$.handlerName").value("管理员"))
+                .andExpect(jsonPath("$.status").value("RESOLVED"));
+        mvc.perform(get(endpoint).with(user("student").roles("STUDENT")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].status").value("RESOLVED"));
+    }
+
+    @Test void equipmentIssueIsAtomicAndReturnRestoresStockOnlyOnce() throws Exception {
+        long rackets = createEquipment("球拍", 4);
+        long shuttles = createEquipment("羽毛球", 2);
+        long first = submitLoan("student", List.of(Map.of("equipmentId", shuttles, "quantity", 2)));
+        long second = submitLoan("student2", List.of(Map.of("equipmentId", rackets, "quantity", 2),
+                Map.of("equipmentId", shuttles, "quantity", 1)));
+
+        processLoan(first, "approve", 200);
+        processLoan(second, "approve", 200);
+        processLoan(first, "issue", 200);
+        assertEquals(0, equipment.findById(shuttles).orElseThrow().available);
+        processLoan(second, "issue", 409);
+        assertEquals(4, equipment.findById(rackets).orElseThrow().available);
+        processLoan(first, "return", 200);
+        processLoan(first, "return", 409);
+        processLoan(second, "issue", 200);
+        assertEquals(2, equipment.findById(rackets).orElseThrow().available);
+        assertEquals(1, equipment.findById(shuttles).orElseThrow().available);
+        processLoan(second, "return", 200);
+        assertEquals(4, equipment.findById(rackets).orElseThrow().available);
+        assertEquals(2, equipment.findById(shuttles).orElseThrow().available);
+        mvc.perform(get("/api/equipment-loans").with(user("student2").roles("STUDENT")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].status").value("RETURNED"));
+    }
+
+    @Test void activitySeatsAreLimitedAndCancellationReleasesOne() throws Exception {
+        var created = mvc.perform(post("/api/admin/activities").with(user("admin").roles("ADMIN")).with(csrf())
+                .contentType("application/json").content(json.writeValueAsString(Map.of("venueId", venue.id,
+                        "name", "交流赛", "description", "学生双打交流赛", "capacity", 1, "published", true,
+                        "startsAt", "2026-10-27T16:00:00", "signupDeadline", "2026-10-27T12:00:00"))))
+                .andExpect(status().isCreated()).andReturn();
+        long activity = json.readTree(created.getResponse().getContentAsString()).get("id").asLong();
+        String endpoint = "/api/activities/" + activity + "/enroll";
+        mvc.perform(post(endpoint).with(user("student").roles("STUDENT")).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.myEnrollment").value("ENROLLED"));
+        mvc.perform(get("/api/activities").with(user("student").roles("STUDENT")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].myEnrollment").value("ENROLLED"))
+                .andExpect(jsonPath("$[0].name").value("交流赛"));
+        mvc.perform(post(endpoint).with(user("student").roles("STUDENT")).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(post(endpoint).with(user("student2").roles("STUDENT")).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(delete(endpoint).with(user("student").roles("STUDENT")).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.enrolledCount").value(0));
+        mvc.perform(post(endpoint).with(user("student2").roles("STUDENT")).with(csrf()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.enrolledCount").value(1));
+        mvc.perform(get("/api/admin/activities/" + activity + "/enrollments").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+    }
+
+    private long createEquipment(String name, int stock) throws Exception {
+        var result = mvc.perform(post("/api/admin/equipment").with(user("admin").roles("ADMIN")).with(csrf())
+                .contentType("application/json").content(json.writeValueAsString(Map.of("venueId", venue.id,
+                        "name", name, "description", "体育器材", "stock", stock, "enabled", true))))
+                .andExpect(status().isCreated()).andReturn();
+        return json.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+    }
+
+    private long submitLoan(String student, List<Map<String, Number>> items) throws Exception {
+        var result = mvc.perform(post("/api/equipment-loans").with(user(student).roles("STUDENT")).with(csrf())
+                .contentType("application/json").content(json.writeValueAsString(Map.of("purpose", "训练", "dueDate", tomorrow,
+                        "items", items))))
+                .andExpect(status().isCreated()).andReturn();
+        return json.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+    }
+
+    private void processLoan(long id, String action, int expected) throws Exception {
+        mvc.perform(post("/api/admin/equipment-loans/" + id + "/" + action).with(user("admin").roles("ADMIN")).with(csrf()))
+                .andExpect(status().is(expected));
+    }
+
     @Test void adminCannotCreatePersonalBooking() throws Exception {
         mvc.perform(post("/api/bookings").with(user("admin").roles("ADMIN")).with(csrf())
                 .contentType("application/json").content(json.writeValueAsString(requestAt(18))))

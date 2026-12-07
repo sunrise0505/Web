@@ -6,8 +6,10 @@ import jakarta.validation.constraints.*;
 
 public final class ApiModels {
     private ApiModels() {}
-    public record UserView(Long id, String username, String displayName, String role) {
-        static UserView from(AppUser u) { return new UserView(u.id, u.username, u.displayName, u.role); }
+    public record UserView(Long id, String username, String displayName, String role, boolean hasAvatar) {
+        static UserView from(AppUser u, boolean hasAvatar) {
+            return new UserView(u.id, u.username, u.displayName, u.role, hasAvatar);
+        }
     }
     public record BookingRequest(@NotNull Long venueId, @NotNull LocalDate date,
             @Min(0) @Max(23) int startHour, @Min(1) @Max(2) int durationHours, @Min(1) int participants,
@@ -31,6 +33,7 @@ public final class ApiModels {
     }
     public record CourtRequest(@NotBlank @Size(max = 40) String name) {}
     public record CourtStatusRequest(@NotNull Boolean enabled) {}
+    public record LegacyBookingEventView(Long id, String actorName, String actorRole, String status, LocalDateTime occurredAt) {}
     public record BookingEventView(Long id, String actorName, String action, Booking.Status fromStatus,
                                    Booking.Status toStatus, LocalDateTime createdAt) {
         static BookingEventView from(BookingEvent event) {

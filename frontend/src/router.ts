@@ -7,6 +7,11 @@ const router = createRouter({
   routes: [
     { path: '/login', component: LoginView },
     {
+      path: '/register',
+      component: () => import('./views/AccountAccessView.vue'),
+      meta: { title: '注册学生账号', public: true, accountAccess: true },
+    },
+    {
       path: '/',
       component: AppLayout,
       children: [
@@ -31,6 +36,46 @@ const router = createRouter({
           meta: { title: '场馆管理', admin: true },
         },
         {
+          path: 'statistics',
+          component: () => import('./views/StatisticsView.vue'),
+          meta: { title: '数据统计' },
+        },
+        {
+          path: 'project',
+          component: () => import('./views/ProjectView.vue'),
+          meta: { title: '项目展示', public: true },
+        },
+        {
+          path: 'team',
+          component: () => import('./views/TeamView.vue'),
+          meta: { title: '团队及成员', public: true },
+        },
+        {
+          path: 'profile',
+          component: () => import('./views/ProfileView.vue'),
+          meta: { title: '个人资料' },
+        },
+        {
+          path: 'repairs',
+          component: () => import('./views/RepairsView.vue'),
+          meta: { title: '场馆报修' },
+        },
+        {
+          path: 'equipment',
+          component: () => import('./views/EquipmentView.vue'),
+          meta: { title: '器材借还' },
+        },
+        {
+          path: 'activities',
+          component: () => import('./views/ActivitiesView.vue'),
+          meta: { title: '校内体育活动' },
+        },
+        {
+          path: 'accounts',
+          component: () => import('./views/AccountsView.vue'),
+          meta: { title: '用户管理', admin: true },
+        },
+        {
           path: 'notifications',
           component: () => import('./views/NotificationsView.vue'),
           meta: { title: '消息中心' },
@@ -47,13 +92,14 @@ const router = createRouter({
         },
       ],
     },
+    { path: '/recover', redirect: '/login' },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })
 router.beforeEach(async (to) => {
   await restoreSession()
-  if (!user.value && to.path !== '/login') return '/login'
-  if (user.value && to.path === '/login') return '/'
+  if (!user.value && to.path !== '/login' && !to.meta.public) return '/login'
+  if (user.value && (to.path === '/login' || to.meta.accountAccess)) return '/'
   if (to.meta.admin && user.value?.role !== 'ADMIN') return '/'
 })
 window.addEventListener('session-expired', () => {
@@ -62,6 +108,6 @@ window.addEventListener('session-expired', () => {
 })
 router.afterEach((to) => {
   const title = to.path === '/venues' && user.value?.role === 'ADMIN' ? '场馆浏览' : to.meta.title || '登录'
-  document.title = `${title} - 山东大学场馆预约管理系统`
+  document.title = `${title} - 山东大学校园体育服务平台`
 })
 export default router

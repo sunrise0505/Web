@@ -1,15 +1,77 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { ArrowRight, ArrowUpRight } from "lucide-vue-next";
+import { ArrowRight, ArrowUpRight, CalendarDays, ClipboardList, Package, Trophy, Users } from "lucide-vue-next";
 import BookingTable from "../components/BookingTable.vue";
 import { request } from "../api";
 import { user } from "../state";
 import { hourText } from "../types";
-import type { Booking, Dashboard } from "../types";
+import type { Booking } from "../types";
+import type { RepairTicket, Loan, CampusActivity } from "../campus-services";
+
+const resetNotice = ref("");
+async function loadResetNotice() {
+  try {
+    if (admin.value) {
+      const accounts = await request<{ resetStatus: string }[]>("/api/admin/users");
+      const count = accounts.filter(account => account.resetStatus === "PENDING").length;
+      if (count) resetNotice.value = `有 ${count} 条密码重置申请待处理`;
+    } else {
+      const result = await request<{ status: string }>("/api/profile/password-reset-status");
+      if (result.status === "PENDING") resetNotice.value = "你的密码重置申请正在等待管理员处理";
+      if (result.status === "RESOLVED") resetNotice.value = "你的密码重置申请已处理，请尽快修改密码";
+    }
+  } catch {
+    resetNotice.value = "密码重置申请状态暂时无法加载";
+  }
+}
+
+const serviceCards = ref<{ label: string; detail: string; path: string }[]>([]);
+
+async function loadServices() {
+  const isAdmin = admin.value;
+  const results = await Promise.allSettled([
+    request<RepairTicket[]>(isAdmin ? "/api/admin/repairs" : "/api/repairs"),
+    request<Loan[]>(isAdmin ? "/api/admin/equipment-loans" : "/api/equipment-loans"),
+    request<CampusActivity[]>(isAdmin ? "/api/admin/activities" : "/api/activities"),
+  ]);
+  const [repairs, loans, activities] = results;
+  serviceCards.value = [
+    {
+      label: "场馆报修", path: "/repairs",
+      detail: repairs.status === "fulfilled"
+        ? `${isAdmin ? "待受理" : "进行中"} ${repairs.value.filter(item => isAdmin ? item.status === "SUBMITTED" : ["SUBMITTED", "PROCESSING"].includes(item.status)).length} 条`
+        : "数据加载失败，点击查看",
+    },
+    {
+      label: "器材借还", path: "/equipment",
+      detail: loans.status === "fulfilled"
+        ? `${isAdmin ? "待审核或发放" : "进行中"} ${loans.value.filter(item => isAdmin ? ["PENDING", "APPROVED"].includes(item.status) : ["PENDING", "APPROVED", "ISSUED"].includes(item.status)).length} 条`
+        : "数据加载失败，点击查看",
+    },
+    {
+      label: "体育活动", path: "/activities",
+      detail: activities.status === "fulfilled"
+        ? `${isAdmin ? "已发布活动" : "已报名活动"} ${activities.value.filter(item => isAdmin ? item.published : item.myEnrollment === "ENROLLED").length} 项`
+        : "数据加载失败，点击查看",
+    },
+  ];
+}
 
 const admin = computed(() => user.value?.role === "ADMIN");
+const adminLinks = [
+  { path: "/venues", label: "场馆预约", description: "查看场馆与预约情况", icon: CalendarDays },
+  { path: "/repairs", label: "场馆报修", description: "受理并处理报修工单", icon: ClipboardList },
+  { path: "/equipment", label: "器材借还", description: "管理器材与借还申请", icon: Package },
+  { path: "/activities", label: "体育活动", description: "发布活动并查看报名", icon: Trophy },
+  { path: "/accounts", label: "用户管理", description: "管理账号与密码申请", icon: Users },
+];
+const studentLinks = computed(() => [
+  { path: "/venues", label: "场馆预约", detail: "查看场馆并预约时段", icon: CalendarDays },
+  { path: "/repairs", label: "场馆报修", detail: serviceCards.value.find(card => card.path === "/repairs")?.detail ?? "提交与查看报修", icon: ClipboardList },
+  { path: "/equipment", label: "器材借还", detail: serviceCards.value.find(card => card.path === "/equipment")?.detail ?? "申请借用与查看记录", icon: Package },
+  { path: "/activities", label: "体育活动", detail: serviceCards.value.find(card => card.path === "/activities")?.detail ?? "查看与报名活动", icon: Trophy },
+]);
 const bookings = ref<Booking[]>([]);
-const dashboard = ref<Dashboard>();
 const loading = ref(true);
 const error = ref("");
 const refreshError = ref("");
@@ -83,12 +145,9 @@ async function refresh(initial = false) {
     error.value = "";
   }
   try {
-    const data = admin.value
-      ? await request<Dashboard>("/api/dashboard")
-      : await request<Booking[]>("/api/bookings");
+    const data = await request<Booking[]>("/api/bookings");
     if (version !== refreshVersion) return;
-    if (Array.isArray(data)) bookings.value = data;
-    else dashboard.value = data;
+    bookings.value = data;
     now.value = new Date();
     refreshError.value = "";
   } catch (e) {
@@ -101,30 +160,41 @@ async function refresh(initial = false) {
 }
 
 function updated(booking: Booking) {
-  if (admin.value && dashboard.value) {
-    dashboard.value.recentBookings = dashboard.value.recentBookings.map(
-      (item) => (item.id === booking.id ? booking : item),
-    );
-  } else {
-    bookings.value = bookings.value.map((item) =>
-      item.id === booking.id ? booking : item,
-    );
-  }
+  bookings.value = bookings.value.map((item) =>
+    item.id === booking.id ? booking : item,
+  );
   void refresh();
 }
 
-onMounted(() => refresh(true));
+onMounted(() => {
+  if (!admin.value) {
+    void refresh(true);
+    void loadServices();
+  }
+  void loadResetNotice();
+});
 </script>
 
 <template>
   <div class="page-heading">
     <h1>工作台</h1>
-    <RouterLink
-      :to="admin ? '/bookings?status=PENDING' : '/venues'"
-      class="button primary"
-    >
-      {{ admin ? "审核预约" : "预约场馆"
-      }}<ArrowUpRight :size="17" aria-hidden="true" />
+  </div>
+  <p v-if="resetNotice" class="panel" style="padding: 14px 18px; margin-bottom: 20px" role="status">
+    {{ resetNotice }} <RouterLink :to="admin ? '/accounts' : '/profile'">{{ admin ? '查看申请' : '个人资料' }}</RouterLink>
+  </p>
+  <div v-if="admin" class="admin-shortcuts" aria-label="管理快捷入口">
+    <RouterLink v-for="item in adminLinks" :key="item.path" :to="item.path" class="admin-shortcut">
+      <span class="admin-shortcut-icon"><component :is="item.icon" :size="25" aria-hidden="true" /></span>
+      <span class="admin-shortcut-copy"><strong>{{ item.label }}</strong><span>{{ item.description }}</span></span>
+      <ArrowUpRight class="admin-shortcut-arrow" :size="19" aria-hidden="true" />
+    </RouterLink>
+  </div>
+  <template v-else>
+  <div class="admin-shortcuts student-shortcuts" aria-label="学生快捷入口">
+    <RouterLink v-for="item in studentLinks" :key="item.path" :to="item.path" class="admin-shortcut">
+      <span class="admin-shortcut-icon"><component :is="item.icon" :size="25" aria-hidden="true" /></span>
+      <span class="admin-shortcut-copy"><strong>{{ item.label }}</strong><span>{{ item.detail }}</span></span>
+      <ArrowUpRight class="admin-shortcut-arrow" :size="19" aria-hidden="true" />
     </RouterLink>
   </div>
   <div v-if="error" class="error-state" role="alert">
@@ -139,38 +209,13 @@ onMounted(() => refresh(true));
       刷新预约失败。{{ refreshError }}
     </p>
     <BookingTable
-      :bookings="admin ? (dashboard?.recentBookings ?? []) : recent"
-      :show-actions="admin"
+      :bookings="recent"
+      :show-actions="false"
       @updated="updated"
       @refresh="refresh()"
     >
       <template #summary="{ busy, act }">
-        <section
-          v-if="admin && dashboard"
-          class="workbench-admin"
-          aria-labelledby="review-summary"
-        >
-          <h2 id="review-summary">预约处理</h2>
-          <dl>
-            <div>
-              <dt>待审核</dt>
-              <dd>{{ dashboard.pendingBookings }} 条</dd>
-            </div>
-            <div>
-              <dt>今日有效预约</dt>
-              <dd>{{ dashboard.todayBookings }} 条</dd>
-            </div>
-            <div>
-              <dt>开放场馆</dt>
-              <dd>{{ dashboard.openVenues }} / {{ dashboard.venueCount }}</dd>
-            </div>
-            <div>
-              <dt>累计预约</dt>
-              <dd>{{ dashboard.totalBookings }} 条</dd>
-            </div>
-          </dl>
-        </section>
-        <div v-else-if="!admin" class="workbench-grid">
+        <div class="workbench-grid">
           <div>
             <section aria-labelledby="next-booking">
               <h2 id="next-booking">下一场预约</h2>
@@ -291,7 +336,7 @@ onMounted(() => refresh(true));
           class="workbench-history-heading"
           aria-labelledby="recent-bookings"
         >
-          <h2 id="recent-bookings">{{ admin ? "最近预约" : "近期记录" }}</h2>
+          <h2 id="recent-bookings">近期记录</h2>
           <RouterLink to="/bookings" class="workbench-more">
             全部记录 <ArrowRight :size="16" aria-hidden="true" />
           </RouterLink>
@@ -299,4 +344,21 @@ onMounted(() => refresh(true));
       </template>
     </BookingTable>
   </template>
+  </template>
 </template>
+
+<style scoped>
+.admin-shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.admin-shortcut { display: flex; position: relative; align-items: flex-start; gap: 18px; min-height: 164px; padding: 26px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: inherit; text-decoration: none; transition: border-color .2s, box-shadow .2s; }
+.admin-shortcut:hover { border-color: var(--green); box-shadow: 0 8px 22px #4c20220d; }
+.admin-shortcut:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+.admin-shortcut-icon { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 10px; color: var(--green); background: var(--green-soft); }
+.admin-shortcut-copy { display: flex; flex-direction: column; gap: 9px; padding-top: 2px; }
+.admin-shortcut-copy strong { font-size: 19px; }
+.admin-shortcut-copy span { color: var(--muted); font-size: 14px; }
+.admin-shortcut-arrow { position: absolute; right: 20px; top: 20px; color: var(--muted); }
+@media (max-width: 900px) { .admin-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .admin-shortcuts { grid-template-columns: 1fr; } .admin-shortcut { min-height: 125px; } }
+.student-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 30px; }
+@media (max-width: 560px) { .student-shortcuts { grid-template-columns: 1fr; } }
+</style>

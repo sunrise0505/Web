@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import { request, resetCsrf } from './api'
 import type { User } from './types'
 export const user = ref<User | null>(null)
+export const avatarRevision = ref(0)
 let restored = false
 export async function restoreSession() {
   if (!restored) {

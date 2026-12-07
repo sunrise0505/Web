@@ -27,4 +27,8 @@ public class Venue {
         this.name = name; this.category = category; this.location = location; this.description = description;
         this.capacity = capacity; this.openHour = openHour; this.closeHour = closeHour; this.enabled = true; this.theme = theme;
     }
+
+    public Long getId() { return id; }
+    public String getName() { return name; }
+    public String getCampus() { return campus; }
 }
