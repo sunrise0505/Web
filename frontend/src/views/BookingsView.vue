@@ -6,6 +6,7 @@ import BookingModal from '../components/BookingModal.vue'
 import BookingTable from '../components/BookingTable.vue'
 import { request } from '../api'
 import { notify, user } from '../state'
+import { positiveId } from '../community'
 import type { Booking, BookingStatus, Venue } from '../types'
 import { hourText, localDate, statusLabels } from '../types'
 const bookings = ref<Booking[]>([]),
@@ -17,6 +18,10 @@ const bookings = ref<Booking[]>([]),
 const repeatSelection = ref<{ venue: Venue; booking: Booking } | null>(null)
 const openingBooking = ref<number | null>(null)
 const route = useRoute()
+const linkedBooking = computed(() => positiveId(route.query.bookingId))
+watch(linkedBooking, (id) => {
+  if (id !== null) { status.value = 'ALL'; query.value = '' }
+})
 watch(
   () => route.query.status,
   (value) => {
@@ -27,8 +32,10 @@ watch(
 const filtered = computed(() =>
   bookings.value.filter(
     (b) =>
-      (status.value === 'ALL' || b.status === status.value) &&
-      `${b.venueName}${b.purpose}${b.userName}`.includes(query.value.trim()),
+      linkedBooking.value !== null
+        ? b.id === linkedBooking.value
+        : (status.value === 'ALL' || b.status === status.value) &&
+          `${b.venueName}${b.purpose}${b.userName}`.includes(query.value.trim()),
   ),
 )
 const tabs = computed(() => [
@@ -137,9 +144,14 @@ function exportBookings() {
     </button>
   </div>
   <section class="panel bookings-panel">
+    <div v-if="linkedBooking" class="booking-link-banner">
+      <span>消息关联预约 #{{ linkedBooking }}</span>
+      <RouterLink to="/bookings" class="text-link">查看全部预约</RouterLink>
+    </div>
     <div class="bookings-toolbar">
       <div class="search-field">
         <Search :size="17" /><input
+          :disabled="linkedBooking !== null"
           v-model="query"
           aria-label="搜索预约"
           placeholder="搜索场馆、用途或预约人…"
@@ -147,7 +159,7 @@ function exportBookings() {
       </div>
       <span class="muted">共 {{ filtered.length }} 条记录</span>
     </div>
-    <div class="booking-tabs">
+    <div v-if="linkedBooking === null" class="booking-tabs">
       <button
         v-for="tab in tabs"
         :key="tab.value"

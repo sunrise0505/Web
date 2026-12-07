@@ -22,7 +22,8 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 @SpringBootTest(properties = {
     "spring.datasource.url=jdbc:h2:mem:venue-test;MODE=MySQL;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000",
     "spring.datasource.username=sa", "spring.datasource.password=",
-    "spring.jpa.hibernate.ddl-auto=create-drop", "app.seed-enabled=false"
+    "spring.jpa.hibernate.ddl-auto=create-drop", "app.seed-enabled=false",
+    "app.notifications.reminders-enabled=false"
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -36,17 +37,97 @@ class BookingIntegrationTest {
     @Autowired VenueRepository venues;
     @Autowired BookingRepository bookings;
     @Autowired UserRepository users;
+    @Autowired NotificationRepository notifications;
+    @Autowired VenueReviewRepository reviews;
+    @Autowired NotificationService inbox;
     @Autowired PasswordEncoder encoder;
     Venue venue;
     LocalDate tomorrow = LocalDate.of(2026, 10, 27);
     @BeforeEach void setup() {
-        bookings.deleteAll(); venues.deleteAll(); users.deleteAll();
+        notifications.deleteAll(); reviews.deleteAll(); bookings.deleteAll(); venues.deleteAll(); users.deleteAll();
         users.save(new AppUser("admin", encoder.encode("Admin123!"), "管理员", "ADMIN"));
         users.save(new AppUser("student", encoder.encode("Student123!"), "学生甲", "STUDENT"));
         users.save(new AppUser("student2", encoder.encode("Student123!"), "学生乙", "STUDENT"));
         venue = venues.save(new Venue("测试羽毛球场", "羽毛球", "测试体育馆", "测试场馆", 4, 8, 22, "court"));
     }
     ApiModels.BookingRequest requestAt(int hour) { return new ApiModels.BookingRequest(venue.id, tomorrow, hour, 1, 2, "双打练习"); }
+
+    @Test void bookingMessagesBelongToRecipientsAndPersistReadState() throws Exception {
+        long bookingId = service.create("student", requestAt(18)).id();
+        mvc.perform(get("/api/notifications").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].bookingId").value(bookingId))
+                .andExpect(jsonPath("$.unreadCount").value(1));
+        service.changeStatus("admin", bookingId, "approve");
+        long messageId = inbox.list("student", 0, false).items().getFirst().id();
+        mvc.perform(get("/api/notifications").with(user("student2").roles("STUDENT")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
+        mvc.perform(post("/api/notifications/" + messageId + "/read").with(user("student2").roles("STUDENT")).with(csrf()))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/api/notifications/" + messageId + "/read").with(user("student").roles("STUDENT")).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/notifications/unread-count").with(user("student").roles("STUDENT")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.count").value(0));
+        service.changeStatus("admin", bookingId, "cancel");
+        mvc.perform(post("/api/notifications/read-all").with(user("student").roles("STUDENT")).with(csrf()))
+                .andExpect(status().isNoContent());
+        assertEquals(2, inbox.list("student", 0, false).totalElements());
+        assertEquals(0, inbox.list("student", 0, true).totalElements());
+    }
+
+    @Test void sendsOnlyOneReminderDuringTheCheckInWindow() {
+        LocalDate today = tomorrow.minusDays(1);
+        Booking eligible = saveBooking("student", today, 8, 1, Booking.Status.APPROVED);
+        saveBooking("student", today, 7, 1, Booking.Status.APPROVED);
+        saveBooking("student", today, 9, 1, Booking.Status.APPROVED);
+        saveBooking("student2", today, 8, 1, Booking.Status.CHECKED_IN);
+        assertEquals(List.of(eligible.id), inbox.reminderCandidateIds());
+        inbox.sendCheckInReminder(eligible.id);
+        inbox.sendCheckInReminder(eligible.id);
+        assertTrue(inbox.reminderCandidateIds().isEmpty());
+        assertEquals("CHECK_IN_REMINDER", inbox.list("student", 0, false).items().getFirst().type());
+        assertEquals(1, inbox.unreadCount("student"));
+    }
+
+    @Test void onlyCompletedBookingsCanBeReviewedAndReplyNotifiesOwnerOnce() throws Exception {
+        LocalDate today = tomorrow.minusDays(1);
+        var finished = saveBooking("student", today, 7, 1, Booking.Status.CHECKED_IN);
+        var inProgress = saveBooking("student", today, 8, 1, Booking.Status.CHECKED_IN);
+        var missed = saveBooking("student", today, 7, 1, Booking.Status.APPROVED);
+        String reviewBody = "{\"rating\":5,\"comment\":\"场地整洁\"}";
+        String replyBody = "{\"reply\":\"感谢反馈\"}";
+        var student = user("student").roles("STUDENT");
+        var admin = user("admin").roles("ADMIN");
+        mvc.perform(get("/api/reviews/eligible-bookings").with(student))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(finished.id));
+        for (var booking : List.of(inProgress, missed)) {
+            mvc.perform(post("/api/bookings/" + booking.id + "/review").with(student).with(csrf())
+                    .contentType("application/json").content(reviewBody)).andExpect(status().isConflict());
+        }
+        String url = "/api/bookings/" + finished.id + "/review";
+        mvc.perform(post(url).with(user("student2").roles("STUDENT")).with(csrf())
+                .contentType("application/json").content(reviewBody)).andExpect(status().isForbidden());
+        mvc.perform(post(url).with(student).with(csrf()).contentType("application/json")
+                .content("{\"rating\":4.5,\"comment\":\"场地整洁\"}")).andExpect(status().isBadRequest());
+        mvc.perform(post(url).with(student).with(csrf()).contentType("application/json").content(reviewBody))
+                .andExpect(status().isCreated());
+        mvc.perform(post(url).with(student).with(csrf()).contentType("application/json").content(reviewBody))
+                .andExpect(status().isConflict());
+        long id = reviews.findAll().getFirst().id;
+        mvc.perform(get("/api/reviews/" + id).with(user("student2").roles("STUDENT"))).andExpect(status().isNotFound());
+        String replyUrl = "/api/admin/reviews/" + id + "/reply";
+        mvc.perform(put(replyUrl).with(student).with(csrf()).contentType("application/json").content(replyBody))
+                .andExpect(status().isForbidden());
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(put(replyUrl).with(admin).with(csrf()).contentType("application/json").content(replyBody))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.reply").value("感谢反馈"));
+        }
+        assertEquals(1, inbox.unreadCount("student"));
+        assertEquals(id, inbox.list("student", 0, false).items().getFirst().reviewId());
+        mvc.perform(get("/api/venues/" + venue.id + "/reviews").with(student))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.averageRating").value(5.0))
+                .andExpect(jsonPath("$.items[0].bookingId").doesNotExist());
+    }
 
     private Booking saveBooking(String username, LocalDate date, int startHour, int durationHours, Booking.Status status) {
         Booking booking = new Booking();

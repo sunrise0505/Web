@@ -180,6 +180,7 @@ onMounted(load);
                 </button>
               </div>
               <span>{{ venueLocation(venue) }}</span>
+              <RouterLink :to="`/venues/${venue.id}/reviews`" class="venue-review-link">场馆评价</RouterLink>
             </div>
             <span class="directory-hours"
               >{{ hourText(venue.openHour) }}–{{

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from "vue";
+import { ref, onMounted, onUnmounted, computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { LogOut } from "lucide-vue-next";
+import { Bell, LogOut } from "lucide-vue-next";
 import { user, logout, notify } from "../state";
 import { request } from "../api";
+import { refreshUnreadCount, unreadCount } from "../community";
 
 const route = useRoute();
 const router = useRouter();
@@ -15,6 +16,7 @@ const links = computed(() => [
     label: user.value?.role === "ADMIN" ? "场馆浏览" : "场馆预约",
   },
   { path: "/bookings", label: "预约记录" },
+  { path: "/reviews", label: user.value?.role === "ADMIN" ? "评价管理" : "我的评价" },
   ...(user.value?.role === "ADMIN"
     ? [{ path: "/manage", label: "场馆管理" }]
     : []),
@@ -26,12 +28,27 @@ const date = new Intl.DateTimeFormat("zh-CN", {
   weekday: "short",
 }).format(new Date());
 
+function refreshVisibleMessages() {
+  if (!document.hidden) void refreshUnreadCount();
+}
+let messageTimer: number;
+watch(() => user.value?.id, refreshVisibleMessages);
+watch(() => route.path, refreshVisibleMessages);
+
 onMounted(async () => {
+  refreshVisibleMessages();
+  messageTimer = window.setInterval(refreshVisibleMessages, 30000);
+  document.addEventListener("visibilitychange", refreshVisibleMessages);
   try {
     demo.value = (await request<{ demo: boolean }>("/api/system")).demo;
   } catch (e) {
     notify((e as Error).message, true);
   }
+});
+
+onUnmounted(() => {
+  window.clearInterval(messageTimer);
+  document.removeEventListener("visibilitychange", refreshVisibleMessages);
 });
 
 async function signout() {
@@ -55,6 +72,13 @@ async function signout() {
       <span v-if="demo" class="campus-demo">课程演示</span>
       <div class="campus-account">
         <time>{{ date }}</time>
+        <RouterLink to="/notifications" class="campus-message-link"
+          :aria-label="unreadCount ? `消息中心，${unreadCount} 条未读` : '消息中心'"
+          :aria-current="route.path === '/notifications' ? 'page' : undefined"
+          title="消息中心">
+          <Bell :size="20" aria-hidden="true" />
+          <span v-if="unreadCount" aria-hidden="true">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+        </RouterLink>
         <span class="campus-avatar" aria-hidden="true">{{
           user?.displayName.slice(0, 1)
         }}</span>
