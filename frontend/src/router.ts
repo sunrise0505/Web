@@ -30,6 +30,21 @@ const router = createRouter({
           component: () => import('./views/ManageView.vue'),
           meta: { title: '场馆管理', admin: true },
         },
+        {
+          path: 'notifications',
+          component: () => import('./views/NotificationsView.vue'),
+          meta: { title: '消息中心' },
+        },
+        {
+          path: 'reviews',
+          component: () => import('./views/ReviewsView.vue'),
+          meta: { title: '场馆评价' },
+        },
+        {
+          path: 'venues/:venueId/reviews',
+          component: () => import('./views/ReviewsView.vue'),
+          meta: { title: '场馆评价' },
+        },
       ],
     },
     { path: '/:pathMatch(.*)*', redirect: '/' },

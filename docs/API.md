@@ -22,6 +22,17 @@
 | POST | /api/bookings/{id}/check-in | 仅预约学生本人，在签到时间窗内签到；管理员返回 403 |
 | POST | /api/admin/venues | 管理员新增场馆 |
 | PUT | /api/admin/venues/{id} | 管理员修改场馆 |
+| GET | /api/notifications?page=0&unreadOnly=false | 当前账号消息分页及未读总数 |
+| GET | /api/notifications/unread-count | 当前账号未读消息数量 `{count}` |
+| POST | /api/notifications/{id}/read | 当前账号的单条消息设为已读，返回 204 |
+| POST | /api/notifications/read-all | 当前账号全部消息设为已读，返回 204 |
+| GET | /api/reviews/eligible-bookings | 学生本人可评价预约，最新 100 条 |
+| GET | /api/reviews/mine?page=0 | 学生本人评价分页 |
+| GET | /api/reviews/{id} | 本人或管理员查看单条评价，用于消息直达 |
+| GET | /api/venues/{id}/reviews?page=0 | 登录用户查看场馆评价分页及平均分 |
+| POST | /api/bookings/{id}/review | 学生提交本人已签到且已结束预约的评价，返回 201 |
+| GET | /api/admin/reviews?page=0&unrepliedOnly=false | 管理员评价列表，支持待回复筛选 |
+| PUT | /api/admin/reviews/{id}/reply | 管理员首次回复；相同内容重复请求幂等，不同内容返回 409 |
 
 预约请求示例：
 
@@ -44,3 +55,13 @@
 `durationHours` 为必填整数，只能为 1 或 2。预约区间不能超过关闭时间，且区间中的每个小时都必须空闲；签到截止时间按整个预约的结束时间计算。预约响应包含相同字段，列表显示完整起止时间。旧预约通过迁移赋值为 1 小时。
 
 场馆列表响应增加 `campus`。校区可选中心、洪家楼、趵突泉、千佛山、兴隆山、软件园、威海、青岛，名称均以“校区”结尾。前端将校区筛选与运动类型、搜索、开放状态组合使用。
+
+## 消息与评价
+
+消息分页返回 `{items,totalElements,totalPages,page,unreadCount}`；每条消息包含 `id,type,title,message,bookingId,reviewId,createdAt,readAt`，未读时 `readAt` 为 null。接收者由服务器决定，客户端不能指定；只能读取或修改自己的消息，消息的关联业务也会再次校验权限。
+
+评价请求为 `{"rating":5,"comment":"场地整洁，使用体验很好"}`，评分必须是 1～5 的整数；评价和回复内容去除首尾空格后不可为空，长度不超过 1000 字。回复请求为 `{"reply":"感谢反馈，我们会继续维护场地"}`。
+
+评价响应包含 `id,bookingId,venueId,venueName,authorName,rating,comment,createdAt,reply,repliedAt`。`authorName` 作匿名处理，场馆公开评价中 `bookingId` 为 null。分页返回 `{items,totalElements,totalPages,page,averageRating}`，场馆评价的 `averageRating` 表示该场馆全部评价的平均分，个人和管理列表中为 null。分页从 0 开始，每页 20 条。
+
+每条预约仅允许一次评价；学生不能评价他人、未签到或尚未结束的预约。新消息、评价与回复均存入数据库，消息已读状态不会随退出登录丢失。签到提醒和回复通知按业务事件去重，具体规则及迁移步骤见 `消息与评价功能说明.md`。

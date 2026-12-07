@@ -17,8 +17,10 @@ public class BookingService {
     private final VenueRepository venues;
     private final UserRepository users;
     private final Clock clock;
-    public BookingService(BookingRepository bookings, VenueRepository venues, UserRepository users, Clock clock) {
+    private final NotificationService notifications;
+    public BookingService(BookingRepository bookings, VenueRepository venues, UserRepository users, Clock clock, NotificationService notifications) {
         this.bookings = bookings; this.venues = venues; this.users = users; this.clock = clock;
+        this.notifications = notifications;
     }
     AppUser currentUser(String username) { return users.findByUsername(username).orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "请先登录")); }
     public List<ApiModels.BookingView> list(String username) {
@@ -65,7 +67,9 @@ public class BookingService {
         Booking b = new Booking();
         b.user = user; b.venue = venue; b.date = request.date(); b.startHour = request.startHour(); b.durationHours = request.durationHours(); b.participants = request.participants();
         b.purpose = request.purpose().trim(); b.status = PENDING; b.createdAt = now;
-        return view(bookings.save(b), user, now);
+        bookings.save(b);
+        notifications.bookingCreated(b);
+        return view(b, user, now);
     }
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ApiModels.BookingView changeStatus(String username, Long id, String action) {
@@ -96,6 +100,7 @@ public class BookingService {
             }
             default -> throw new ResponseStatusException(BAD_REQUEST, "不支持的操作");
         }
+        notifications.bookingChanged(b, action);
         return view(b, user, now);
     }
     ApiModels.BookingView view(Booking b, AppUser actor, LocalDateTime now) {
