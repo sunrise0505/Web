@@ -15,6 +15,9 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
     List<Booking> findByVenueIdAndDate(Long venueId, LocalDate date);
     List<Booking> findByUserIdAndDate(Long userId, LocalDate date);
 
+    boolean existsByVenueIdAndDateGreaterThanEqualAndStatusIn(Long venueId, LocalDate date, Collection<Booking.Status> statuses);
+    boolean existsByCourtIdAndDateGreaterThanEqualAndStatusIn(Long courtId, LocalDate date, Collection<Booking.Status> statuses);
+
     @Modifying
     @Query("update Booking b set b.court = :court where b.venue.id = :venueId and b.court is null")
     void assignLegacyCourt(@Param("venueId") Long venueId, @Param("court") Court court);
@@ -65,8 +68,90 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
             """)
     List<CampusBookingCount> countByDateAndCampus(@Param("start") LocalDate start, @Param("end") LocalDate end);
 
+    @Query("""
+            select coalesce(sum(case when b.date = :today then 1 else 0 end), 0) as todayBookings,
+                   coalesce(sum(case when b.date = :today and b.status = :checkedIn then 1 else 0 end), 0) as todayCheckedIn,
+                   coalesce(sum(case when b.date = :today and b.status = :approved and b.checkedInAt is null
+                       and b.startHour + b.durationHours <= :nowHour then 1 else 0 end), 0) as todayNoShow,
+                   coalesce(sum(case when b.status = :pending
+                       and (b.date > :today or (b.date = :today and b.startHour > :nowHour)) then 1 else 0 end), 0) as pendingBookings
+            from Booking b
+            """)
+    TodayCounts todayCounts(@Param("today") LocalDate today, @Param("nowHour") int nowHour,
+                            @Param("pending") Booking.Status pending, @Param("approved") Booking.Status approved,
+                            @Param("checkedIn") Booking.Status checkedIn);
+
+    @Query("""
+            select b.status as status, count(b) as total
+            from Booking b
+            where b.date between :start and :end
+            group by b.status
+            """)
+    List<StatusCount> countByStatusInRange(@Param("start") LocalDate start, @Param("end") LocalDate end);
+
+    @Query("""
+            select coalesce(sum(case when b.status = :pending
+                and (b.date < :today or (b.date = :today and b.startHour <= :nowHour)) then 1 else 0 end), 0) as expired,
+                   coalesce(sum(case when b.status = :approved and b.checkedInAt is null
+                and (b.date < :today or (b.date = :today and b.startHour + b.durationHours <= :nowHour)) then 1 else 0 end), 0) as noShow
+            from Booking b
+            where b.date between :start and :end
+            """)
+    VirtualStatusCount countVirtualStatuses(@Param("start") LocalDate start, @Param("end") LocalDate end,
+                                            @Param("today") LocalDate today, @Param("nowHour") int nowHour,
+                                            @Param("pending") Booking.Status pending, @Param("approved") Booking.Status approved);
+
+    @Query("""
+            select b.venue.category as category, count(b) as total
+            from Booking b
+            where b.date between :start and :end
+            group by b.venue.category
+            order by count(b) desc, b.venue.category asc
+            """)
+    List<CategoryCount> countByCategoryInRange(@Param("start") LocalDate start, @Param("end") LocalDate end);
+
+    @Query("""
+            select b.venue.id as venueId, b.venue.name as venueName, b.venue.campus as campus,
+                   b.venue.category as category, count(b) as total
+            from Booking b
+            where b.date between :start and :end and b.venue.deleted = false
+            group by b.venue.id, b.venue.name, b.venue.campus, b.venue.category
+            order by count(b) desc, b.venue.id asc
+            """)
+    List<VenueRanking> rankVenuesInRange(@Param("start") LocalDate start, @Param("end") LocalDate end);
+
     interface CampusBookingCount extends DailyBookingCount {
         String getCampus();
+    }
+
+    interface TodayCounts {
+        long getTodayBookings();
+        long getTodayCheckedIn();
+        long getTodayNoShow();
+        long getPendingBookings();
+    }
+
+    interface StatusCount {
+        Booking.Status getStatus();
+        long getTotal();
+    }
+
+    interface VirtualStatusCount {
+        long getExpired();
+        long getNoShow();
+    }
+
+    interface CategoryCount {
+        String getCategory();
+        long getTotal();
+    }
+
+    interface VenueRanking {
+        Long getVenueId();
+        String getVenueName();
+        String getCampus();
+        String getCategory();
+        long getTotal();
     }
 
     interface DashboardCounts {

@@ -5,12 +5,14 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
 public interface VenueRepository extends JpaRepository<Venue, Long> {
-    long countByEnabledTrue();
+    long countByEnabledTrueAndDeletedFalse();
+    long countByDeletedFalse();
 
     @Query("""
             select v.campus as campus, count(v) as venueCount,
                    sum(case when v.enabled then 1 else 0 end) as openCount
             from Venue v
+            where v.deleted = false
             group by v.campus
             order by v.campus
             """)

@@ -34,7 +34,7 @@ public class SecurityConfig {
                     response.setContentType("application/json;charset=UTF-8");
                     mapper.writeValue(response.getWriter(), Map.of("message", "会话已失效，请重新登录"));
                 }));
-        http.authorizeHttpRequests(a -> a.requestMatchers("/auth/login", "/auth/csrf", "/auth/register", "/auth/password-reset-request").permitAll()
+        http.authorizeHttpRequests(a -> a.requestMatchers("/auth/login", "/auth/csrf", "/auth/register", "/auth/password-reset-request", "/auth/recovery/**").permitAll()
                 .requestMatchers("/api/admin/**").access((authentication, context) -> {
                     var principal = authentication.get();
                     boolean allowed = principal != null && principal.isAuthenticated()

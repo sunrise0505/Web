@@ -9,6 +9,7 @@ import type { Venue } from '../types'
 
 const admin = computed(() => user.value?.role === 'ADMIN')
 const activities = ref<CampusActivity[]>([])
+const showDeleted = ref(false)
 const venues = ref<Venue[]>([])
 const mine = ref(false)
 const keyword = ref('')
@@ -30,7 +31,7 @@ const filtered = computed(() => {
 })
 
 async function load() {
-  activities.value = await request<CampusActivity[]>(admin.value ? '/api/admin/activities' : '/api/activities')
+  activities.value = await request<CampusActivity[]>(admin.value ? `/api/admin/activities?includeDeleted=${showDeleted.value}` : '/api/activities')
 }
 
 onMounted(async () => {
@@ -86,11 +87,22 @@ async function run(action: () => Promise<unknown>, message: string) {
   }
 }
 
+async function removeOrRestore(activity: CampusActivity) {
+  if (!activity.deleted && !window.confirm(`确认删除 ${activity.name}？存在有效报名时无法删除。`)) return
+  await run(() => request(`/api/admin/activities/${activity.id}${activity.deleted ? '/restore' : ''}`, { method: activity.deleted ? 'POST' : 'DELETE' }), activity.deleted ? '活动已恢复' : '活动已删除')
+}
+async function cancelEnrollment(row: RosterEntry) {
+  if (!activeRoster.value || !window.confirm(`确认取消 ${row.studentName} 的报名？`)) return
+  const activity = activeRoster.value
+  if (await run(() => request(`/api/admin/activities/${activity.id}/enrollments/${row.id}`, { method: 'DELETE' }), '报名已取消')) {
+    await showRoster(activity)
+  }
+}
 async function showRoster(activity: CampusActivity) {
   activeRoster.value = activity
   roster.value = undefined
   rosterError.value = ''
-  dialog.value?.showModal()
+  if (!dialog.value?.open) dialog.value?.showModal()
   try {
     const entries = await request<RosterEntry[]>(`/api/admin/activities/${activity.id}/enrollments`)
     if (activeRoster.value === activity) roster.value = entries
@@ -129,6 +141,7 @@ async function showRoster(activity: CampusActivity) {
   </form>
 
   <div class="service-filters">
+    <label v-if="admin"><input v-model="showDeleted" type="checkbox" @change="load" /> 显示已删除</label>
     <label class="form-field">搜索活动<input v-model="keyword" type="search" placeholder="活动名称、场馆或校区" /></label>
     <div v-if="!admin" class="service-tabs" role="group" aria-label="活动列表范围">
       <button type="button" :aria-pressed="!mine" @click="mine = false">全部活动</button>
@@ -142,7 +155,7 @@ async function showRoster(activity: CampusActivity) {
     <article v-for="activity in filtered" :key="activity.id" class="panel service-card">
       <header class="service-card-heading">
         <div><h2>{{ activity.name }}</h2><p>{{ activity.campus }} · {{ activity.venueName }}</p></div>
-        <span class="service-tag" :data-state="activity.status">{{ activityStatusLabels[activity.status] }}</span>
+        <span class="service-tag" :data-state="activity.status">{{ activity.deleted ? '已删除' : activityStatusLabels[activity.status] }}</span>
       </header>
       <p class="service-body">{{ activity.description }}</p>
       <dl class="service-facts">
@@ -153,7 +166,8 @@ async function showRoster(activity: CampusActivity) {
       </dl>
       <div class="service-actions">
         <template v-if="admin">
-          <button class="button secondary" :disabled="busy" @click="edit(activity)">编辑活动</button>
+          <button v-if="!activity.deleted" class="button secondary" :disabled="busy" @click="edit(activity)">编辑活动</button>
+          <button class="button secondary" :disabled="busy" @click="removeOrRestore(activity)">{{ activity.deleted ? '恢复' : '删除' }}</button>
           <button class="button secondary" :disabled="busy" @click="showRoster(activity)">报名名单</button>
         </template>
         <template v-else>
@@ -177,8 +191,8 @@ async function showRoster(activity: CampusActivity) {
       <p v-else-if="!roster" role="status">正在读取报名名单…</p>
       <p v-else-if="!roster.length" class="muted">暂无报名记录。</p>
       <table v-else class="data-table">
-        <thead><tr><th>学生</th><th>报名时间</th><th>状态</th></tr></thead>
-        <tbody><tr v-for="row in roster" :key="row.id"><td>{{ row.studentName }}</td><td>{{ serviceTimestamp(row.registeredAt) }}</td><td>{{ row.active ? '已报名' : '已取消' }}</td></tr></tbody>
+        <thead><tr><th>学生</th><th>报名时间</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody><tr v-for="row in roster" :key="row.id"><td>{{ row.studentName }}</td><td>{{ serviceTimestamp(row.registeredAt) }}</td><td>{{ row.active ? '已报名' : '已取消' }}</td><td><button v-if="row.active" class="button secondary" :disabled="busy" @click="cancelEnrollment(row)">取消报名</button></td></tr></tbody>
       </table>
     </div>
   </dialog>

@@ -46,7 +46,7 @@ public class DashboardController {
 
         var recent = admin ? bookings.findFirst5ByOrderByCreatedAtDescIdDesc()
                            : bookings.findFirst5ByUserIdOrderByCreatedAtDescIdDesc(user.id);
-        return Map.of("venueCount", venues.count(), "openVenues", venues.countByEnabledTrue(),
+        return Map.of("venueCount", venues.countByDeletedFalse(), "openVenues", venues.countByEnabledTrueAndDeletedFalse(),
                 "todayBookings", counts.getTodayBookings(), "pendingBookings", counts.getPendingBookings(),
                 "totalBookings", counts.getTotalBookings(), "trend", trend,
                 "recentBookings", recent.stream().map(booking -> bookingService.view(booking, user, now)).toList());

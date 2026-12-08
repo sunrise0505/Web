@@ -46,12 +46,12 @@ async function save(account: Account) {
 
 async function resetPassword(account: Account) {
   if (busy.value !== undefined) return
-  if (!window.confirm(`确认将 ${account.username} 的密码重置为 123456？请通知该学生登录后尽快修改密码。`)) return
+  if (!window.confirm(`确认将 ${account.username} 的临时密码重置为 123456？已绑定邮箱的学生可自行获取验证码重置，无需使用这里的人工兜底。`)) return
   busy.value = account.id
   try {
     await request(`/api/admin/users/${account.id}/reset-password`, { method: 'POST' })
     await load()
-    notify('密码已重置为 123456，请通知学生登录后尽快修改密码')
+    notify('临时密码已重置为 123456，请通知学生登录后尽快修改密码')
   } catch (e) {
     notify((e as Error).message, true)
   } finally {
@@ -97,7 +97,7 @@ onMounted(async () => {
             <span v-if="account.id === user?.id" class="muted">当前账号</span>
             <template v-else>
               <button class="button secondary" type="button" :disabled="busy !== undefined || drafts[account.id] === account.role" @click="save(account)">保存角色</button>
-              <button v-if="account.role === 'STUDENT'" class="button secondary" type="button" :disabled="busy !== undefined" @click="resetPassword(account)">重置密码</button>
+              <button v-if="account.role === 'STUDENT'" class="button secondary" type="button" :disabled="busy !== undefined" @click="resetPassword(account)">重置临时密码</button>
             </template>
           </td>
         </tr>

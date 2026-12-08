@@ -50,7 +50,7 @@ class RepairController {
         if (!reporter.role.equals("STUDENT")) throw new ResponseStatusException(FORBIDDEN, "请用学生账号提交报修");
         RepairTicket ticket = new RepairTicket();
         ticket.venue = venues.findById(form.venueId())
-                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "场馆不存在"));
+                .filter(v -> !v.deleted).orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "场馆不存在"));
         ticket.reporter = reporter;
         ticket.title = form.title().trim();
         ticket.category = form.category();

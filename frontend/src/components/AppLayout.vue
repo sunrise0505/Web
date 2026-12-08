@@ -132,6 +132,12 @@ async function signout() {
       <RouterLink to="/team">团队成员</RouterLink>
     </div>
   </nav>
-  <main class="campus-container campus-page"><RouterView /></main>
+  <main class="campus-container campus-page">
+    <RouterView v-slot="{ Component }">
+      <Transition name="page-fade" mode="out-in">
+        <component :is="Component" :key="route.path" />
+      </Transition>
+    </RouterView>
+  </main>
   <footer class="campus-footer"><div class="campus-container">© 2026 山东大学 Web 技术课程第 11 组</div></footer>
 </template>

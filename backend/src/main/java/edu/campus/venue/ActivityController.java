@@ -41,12 +41,12 @@ class ActivityController {
         for (ActivityEnrollment enrollment : enrollments.findByStudentId(user.id)) {
             mine.put(enrollment.activity.getId(), enrollment);
         }
-        return list(mine, false);
+        return list(mine, false, false);
     }
 
     @GetMapping("/api/admin/activities")
-    List<ActivityView> adminList() {
-        return list(Map.of(), true);
+    List<ActivityView> adminList(@RequestParam(defaultValue = "false") boolean includeDeleted) {
+        return list(Map.of(), true, includeDeleted);
     }
 
     @PostMapping("/api/admin/activities")
@@ -66,6 +66,7 @@ class ActivityController {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     ActivityView update(@PathVariable Long id, @Valid @RequestBody ActivityForm form) {
         CampusActivity activity = locked(id);
+        if (activity.deleted) throw new ResponseStatusException(CONFLICT, "请先恢复活动");
         long count = enrollments.countByActivityIdAndActiveTrue(id);
         if (form.capacity() < count) {
             throw new ResponseStatusException(CONFLICT, "名额不能少于已报名人数");
@@ -74,6 +75,20 @@ class ActivityController {
         return ActivityView.from(activity, count, null, LocalDateTime.now(clock));
     }
 
+    @DeleteMapping("/api/admin/activities/{id}") @ResponseStatus(NO_CONTENT)
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    void deleteActivity(@PathVariable Long id) {
+        CampusActivity activity = locked(id);
+        if (enrollments.countByActivityIdAndActiveTrue(id) > 0) throw new ResponseStatusException(CONFLICT, "请先取消有效报名后再删除活动");
+        activity.deleted = true;
+    }
+    @PostMapping("/api/admin/activities/{id}/restore") @ResponseStatus(NO_CONTENT)
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    void restoreActivity(@PathVariable Long id) {
+        CampusActivity activity = locked(id);
+        if (activity.venue.isDeleted()) throw new ResponseStatusException(CONFLICT, "请先恢复所属场馆");
+        activity.deleted = false;
+    }
     @GetMapping("/api/admin/activities/{id}/enrollments")
     List<RosterEntry> roster(@PathVariable Long id) {
         if (!activities.existsById(id)) throw new ResponseStatusException(NOT_FOUND, "活动不存在");
@@ -83,13 +98,24 @@ class ActivityController {
                 .toList();
     }
 
+    @DeleteMapping("/api/admin/activities/{id}/enrollments/{enrollmentId}")
+    @ResponseStatus(NO_CONTENT)
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    void cancelEnrollment(@PathVariable Long id, @PathVariable Long enrollmentId) {
+        locked(id);
+        ActivityEnrollment entry = enrollments.findById(enrollmentId)
+                .filter(e -> e.activity.getId().equals(id))
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "报名记录不存在"));
+        if (entry.active) { entry.active = false; entry.cancelledAt = LocalDateTime.now(clock); }
+    }
+
     @PostMapping("/api/activities/{id}/enroll")
     @Transactional(isolation = Isolation.READ_COMMITTED)
     ActivityView enroll(Principal principal, @PathVariable Long id) {
         AppUser student = student(principal);
         CampusActivity activity = locked(id);
         LocalDateTime now = LocalDateTime.now(clock);
-        if (!activity.published || !now.isBefore(activity.signupDeadline)) {
+        if (activity.deleted || activity.venue.isDeleted() || !activity.published || !now.isBefore(activity.signupDeadline)) {
             throw new ResponseStatusException(CONFLICT, "活动未开放报名");
         }
         ActivityEnrollment entry = enrollments.findByActivityIdAndStudentId(id, student.id)
@@ -121,14 +147,14 @@ class ActivityController {
         return ActivityView.from(activity, enrollments.countByActivityIdAndActiveTrue(id), entry, now);
     }
 
-    private List<ActivityView> list(Map<Long, ActivityEnrollment> mine, boolean admin) {
+    private List<ActivityView> list(Map<Long, ActivityEnrollment> mine, boolean admin, boolean includeDeleted) {
         LocalDateTime now = LocalDateTime.now(clock);
         Map<Long, Long> totals = enrollments.countActiveByActivity().stream()
                 .collect(Collectors.toMap(ActivityEnrollmentRepository.ActivityCount::getActivityId,
                         ActivityEnrollmentRepository.ActivityCount::getTotal));
         return activities.findAllByOrderByStartsAtAscIdAsc().stream()
                 .map(activity -> Hibernate.unproxy(activity, CampusActivity.class))
-                .filter(activity -> admin || activity.published || mine.containsKey(activity.id))
+                .filter(activity -> (admin ? includeDeleted || !activity.deleted : !activity.deleted && !activity.venue.isDeleted()))
                 .map(activity -> ActivityView.from(activity, totals.getOrDefault(activity.id, 0L), mine.get(activity.id), now))
                 .toList();
     }
@@ -138,7 +164,7 @@ class ActivityController {
             throw new ResponseStatusException(BAD_REQUEST, "报名截止时间不能晚于活动开始时间");
         }
         activity.venue = venues.findById(form.venueId())
-                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "活动场馆不存在"));
+                .filter(v -> !v.deleted).orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "活动场馆不存在"));
         activity.name = form.name().trim();
         activity.description = form.description().trim();
         activity.capacity = form.capacity();
@@ -166,7 +192,7 @@ class ActivityController {
     record ActivityView(Long id, Long venueId, String venueName, String campus, String organizer, String name,
                         String description, int capacity, long enrolledCount, LocalDateTime startsAt,
                         LocalDateTime signupDeadline, boolean published, String status, String myEnrollment,
-                        boolean canEnroll, boolean canCancel) {
+                        boolean canEnroll, boolean canCancel, boolean deleted) {
         static ActivityView from(CampusActivity a, long count, ActivityEnrollment mine, LocalDateTime now) {
             String status;
             if (!a.published) status = "HIDDEN";
@@ -177,7 +203,7 @@ class ActivityController {
             return new ActivityView(a.id, a.venue.getId(), a.venue.getName(), a.venue.getCampus(), a.organizer.getDisplayName(),
                     a.name, a.description, a.capacity, count, a.startsAt, a.signupDeadline, a.published,
                     status, mineStatus, status.equals("OPEN") && !mineStatus.equals("ENROLLED"),
-                    mineStatus.equals("ENROLLED") && now.isBefore(a.startsAt));
+                    mineStatus.equals("ENROLLED") && now.isBefore(a.startsAt), a.deleted);
         }
     }
 }

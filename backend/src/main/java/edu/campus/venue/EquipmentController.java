@@ -35,12 +35,12 @@ class EquipmentController {
 
     @GetMapping("/api/equipment")
     List<ItemView> catalog() {
-        return equipment.findByEnabledTrueOrderByNameAscIdAsc().stream().map(ItemView::from).toList();
+        return equipment.findAllByOrderByNameAscIdAsc().stream().filter(e -> !e.deleted && !e.venue.isDeleted()).map(ItemView::from).toList();
     }
 
     @GetMapping("/api/admin/equipment")
-    List<ItemView> inventory() {
-        return equipment.findAllByOrderByNameAscIdAsc().stream().map(ItemView::from).toList();
+    List<ItemView> inventory(@RequestParam(defaultValue = "false") boolean includeDeleted) {
+        return equipment.findAllByOrderByNameAscIdAsc().stream().filter(e -> includeDeleted || !e.deleted).map(ItemView::from).toList();
     }
 
     @PostMapping("/api/admin/equipment")
@@ -49,7 +49,7 @@ class EquipmentController {
     ItemView add(@Valid @RequestBody ItemForm form) {
         Equipment item = new Equipment();
         item.venue = venues.findById(form.venueId())
-                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "领用场馆不存在"));
+                .filter(v -> !v.deleted).orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "领用场馆不存在"));
         apply(item, form);
         return ItemView.from(equipment.save(item));
     }
@@ -58,11 +58,28 @@ class EquipmentController {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     ItemView update(@PathVariable Long id, @Valid @RequestBody ItemForm form) {
         Equipment item = lockedItem(id);
+        if (item.deleted) throw new ResponseStatusException(CONFLICT, "请先恢复器材");
         if (!item.venue.getId().equals(form.venueId())) {
             throw new ResponseStatusException(BAD_REQUEST, "请在新场馆新建器材");
         }
         apply(item, form);
         return ItemView.from(item);
+    }
+
+    @DeleteMapping("/api/admin/equipment/{id}") @ResponseStatus(NO_CONTENT)
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    void deleteItem(@PathVariable Long id) {
+        Equipment item = lockedItem(id);
+        if (loans.hasActiveForItem(id, List.of(PENDING, APPROVED, ISSUED)))
+            throw new ResponseStatusException(CONFLICT, "请先处理未完成的借用单并归还器材");
+        item.deleted = true;
+    }
+    @PostMapping("/api/admin/equipment/{id}/restore") @ResponseStatus(NO_CONTENT)
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    void restoreItem(@PathVariable Long id) {
+        Equipment item = lockedItem(id);
+        if (item.venue.isDeleted()) throw new ResponseStatusException(CONFLICT, "请先恢复所属场馆");
+        item.deleted = false;
     }
 
     @GetMapping("/api/equipment-loans")
@@ -171,6 +188,7 @@ class EquipmentController {
     }
 
     private static void checkAvailable(Equipment item, int quantity) {
+        if (item.deleted || item.venue.isDeleted()) throw new ResponseStatusException(CONFLICT, "器材或所属场馆已删除");
         if (!item.enabled) throw new ResponseStatusException(CONFLICT, item.name + " 已停用");
         if (item.available < quantity) throw new ResponseStatusException(CONFLICT, item.name + " 可借库存不足");
     }
@@ -211,10 +229,10 @@ class EquipmentController {
                     @NotEmpty @Size(max = 10) List<@NotNull @Valid LineForm> items) {}
 
     record ItemView(Long id, Long venueId, String venueName, String campus, String name, String description,
-                    int stock, int available, boolean enabled) {
+                    int stock, int available, boolean enabled, boolean deleted) {
         static ItemView from(Equipment item) {
             return new ItemView(item.id, item.venue.getId(), item.venue.getName(), item.venue.getCampus(), item.name, item.description,
-                    item.stock, item.available, item.enabled);
+                    item.stock, item.available, item.enabled, item.deleted);
         }
     }
 

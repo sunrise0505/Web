@@ -11,6 +11,9 @@ public class Court {
     @Column(nullable = false, length = 40) public String name;
     @Column(nullable = false) public boolean enabled;
 
+    @org.hibernate.annotations.ColumnDefault("false")
+    @Column(nullable = false) boolean deleted = false;
+
     protected Court() {}
 
     Court(Venue venue, String name) {

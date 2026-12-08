@@ -10,8 +10,14 @@
 | POST | /auth/login | 表单编码的 username、password；需要 CSRF token |
 | GET | /auth/me | 当前用户，不返回密码哈希 |
 | POST | /auth/logout | 退出登录，清除 Session |
+| POST | /auth/register | 学生自助注册，无需登录 |
+| POST | /auth/recovery/send-code | 申请重置验证码，无需登录；恒返回 200 与统一文案 |
+| POST | /auth/recovery/reset | 凭验证码重置密码，无需登录；成功后注销该账号已有会话 |
 | GET | /api/system | 当前日期、是否本地演示 |
 | GET | /api/dashboard | 全部统计或当前学生统计 |
+| GET | /api/statistics?days=7 | 预约与校园服务统计，`days` 只能为 7 或 30 |
+| GET | /api/admin/statistics?days=7 | 同上，仅管理员 |
+| GET | /api/admin/monitor | 系统监控指标，仅管理员 |
 | GET | /api/venues | 场馆列表，登录后访问 |
 | GET | /api/venues/{id}/slots?date=2026-10-27 | 指定日期的整点时段及状态 |
 | POST | /api/bookings | 学生提交预约；管理员调用返回 403 |
@@ -63,6 +69,24 @@
 
 场馆列表响应增加 `campus`。校区可选中心、洪家楼、趵突泉、千佛山、兴隆山、软件园、威海、青岛，名称均以“校区”结尾。前端将校区筛选与运动类型、搜索、开放状态组合使用。
 
+## 数据统计与系统监控
+
+`GET /api/statistics?days=7|30` 按预约使用日期汇总，`days` 只接受 7 或 30，其他值返回 400。响应在原有 `startDate / endDate / daily / campuses` 之外增加五组数据：
+
+- `statuses`：七种状态的互斥分布，顺序固定为 `CHECKED_IN`、`APPROVED`、`PENDING`、`NO_SHOW`、`EXPIRED`、`REJECTED`、`CANCELLED`，每项含 `count` 与 `share`。过期和未签到由查询时刻推算，并从 `PENDING`、`APPROVED` 的落库计数中扣除，因此各状态之和等于区间预约总数。
+- `rates`：通过率、签到率、爽约率、取消率、过期率，均为百分比，保留一位小数。分母为 0 时返回 0。
+- `categories`：按场馆运动类型统计的预约量与占比。
+- `venueRanking`：预约量前 8 的场馆，`ratio` 为相对榜首的百分比。
+- `repairs / loans / activities / reviews`：报修工单状态与类别分布、器材借用状态与库存借出率、活动发布数与报名满员率、评价平均分与回复率、好评率。
+
+`GET /api/admin/monitor` 仅管理员可访问，学生返回 403，未登录返回 401。响应分三组：
+
+- `system`：进程运行时长、JDK 版本、线程数、JVM 堆内存用量与占比、非堆内存、当前 profile、数据库探活结果与耗时、Hikari 连接池的活跃/空闲/总连接数与等待线程数。
+- `traffic`：在线用户数与活跃会话数、24 小时与启动以来的请求量、错误数、慢请求数（超过 500 ms）、平均响应耗时、错误率，以及 `hourly` 数组给出最近 24 个整点小时的逐小时明细。
+- `today`：当日预约量、签到率、场地占用率（已占用时段 / 全部可预约时段）、待审核预约、待受理与处理中的报修、待审核与待发放的器材借用、待处理的密码重置申请、账号总数。
+
+接口访问指标由 `RequestMetricsFilter` 在内存中按整点小时聚合，保留最近 24 小时，不落库；进程重启后重新累计。静态资源请求不计入。
+
 ## 消息与评价
 
 消息分页返回 `{items,totalElements,totalPages,page,unreadCount}`；每条消息包含 `id,type,title,message,bookingId,reviewId,createdAt,readAt`，未读时 `readAt` 为 null。接收者由服务器决定，客户端不能指定；只能读取或修改自己的消息，消息的关联业务也会再次校验权限。
@@ -72,3 +96,19 @@
 评价响应包含 `id,bookingId,venueId,venueName,authorName,rating,comment,createdAt,reply,repliedAt`。`authorName` 作匿名处理，场馆公开评价中 `bookingId` 为 null。分页返回 `{items,totalElements,totalPages,page,averageRating}`，场馆评价的 `averageRating` 表示该场馆全部评价的平均分，个人和管理列表中为 null。分页从 0 开始，每页 20 条。
 
 每条预约仅允许一次评价；学生不能评价他人、未签到或尚未结束的预约。新消息、评价与回复均存入数据库，消息已读状态不会随退出登录丢失。签到提醒和回复通知按业务事件去重，具体规则及迁移步骤见 `消息与评价功能说明.md`。
+
+## 自助重置密码
+
+`POST /auth/recovery/send-code` 接收 `{"username":"student"}`。账号不存在、不是学生或未绑定邮箱时，服务端不做任何处理；无论哪种情况都返回 200 和相同的 `message`，不向客户端暴露账号是否存在，避免被用于枚举账号。已绑定邮箱时生成 6 位数字验证码，10 分钟内有效。
+
+`POST /auth/recovery/reset` 接收 `{"username":"student","code":"123456","newPassword":"新密码"}`，校验通过返回 204，并让该账号已登录的会话立即失效。验证码错误、过期或已被使用都返回 400 和统一文案 `验证码不正确或已失效，请重新申请`。
+
+安全约束：
+
+- 验证码只保存 BCrypt 摘要，数据库中不出现明文。
+- 连续输错 5 次后验证码作废，需重新申请；错误次数与验证码在同一事务提交。
+- 同一账号 60 秒内不重复生成验证码。
+- 账号必须已绑定邮箱才能自助重置；`GET /api/profile` 的 `recoveryReady` 表示该前提是否满足。
+- 管理员的 `POST /api/admin/users/{id}/reset-password` 保留为人工兜底，仅用于未绑定邮箱的学生，生成的是临时密码 `123456`。
+
+演示与验收：默认 `app.recovery.demo-echo=true`，`send-code` 的响应会额外返回 `demoCode`、`maskedEmail` 和 `expiresAt`，便于在没有邮件服务的环境下走通全流程。配置 `app.recovery.mail-enabled=true` 并提供 `spring.mail.*` 后，验证码改为真实邮件投递，此时应把 `demo-echo` 设为 `false`。

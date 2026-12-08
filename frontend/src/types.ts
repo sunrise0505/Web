@@ -17,6 +17,7 @@ export interface Venue {
   openHour: number
   closeHour: number
   enabled: boolean
+  deleted?: boolean
   theme: 'court' | 'pool' | 'studio' | 'field'
 }
 export type BookingStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'CHECKED_IN' | 'EXPIRED' | 'NO_SHOW'
@@ -38,15 +39,120 @@ export interface Booking {
   createdAt: string
   availableActions: BookingAction[]
 }
+export interface NamedCount {
+  name: string
+  count: number
+  share: number
+}
 export interface Statistics {
   startDate: string
   endDate: string
   daily: { date: string; count: number }[]
   campuses: { name: string; venueCount: number; openCount: number; bookingCount: number }[]
+  statuses: { status: BookingStatus; count: number; share: number }[]
+  rates: {
+    total: number
+    approvalRate: number
+    cancelRate: number
+    noShowRate: number
+    expireRate: number
+    checkInRate: number
+  }
+  categories: NamedCount[]
+  venueRanking: {
+    venueId: number
+    name: string
+    campus: string
+    category: string
+    count: number
+    ratio: number
+  }[]
+  repairs: { total: number; open: number; byStatus: Record<string, number>; categories: NamedCount[] }
+  loans: {
+    total: number
+    byStatus: Record<string, number>
+    items: number
+    stock: number
+    available: number
+    utilizationRate: number
+  }
+  activities: { published: number; total: number; capacity: number; enrollments: number; fillRate: number }
+  reviews: {
+    total: number
+    averageRating: number
+    replied: number
+    replyRate: number
+    positiveRate: number
+    venueRatings: { venueId: number; name: string; campus: string; averageRating: number; count: number }[]
+  }
+}
+export interface MonitorHour {
+  hour: number
+  label: string
+  requests: number
+  errors: number
+  slow: number
+  avgMs: number
+}
+export interface Monitor {
+  generatedAt: string
+  system: {
+    uptimeSeconds: number
+    startedAtMillis: number
+    javaVersion: string
+    threads: number
+    heapUsedMb: number
+    heapMaxMb: number
+    heapPercent: number
+    nonHeapUsedMb: number
+    profile: string
+    dbHealthy: boolean
+    dbPingMs: number
+    dbError: string | null
+    poolName?: string
+    poolMax?: number
+    poolActive: number
+    poolIdle: number
+    poolTotal: number
+    poolWaiting: number
+  }
+  traffic: {
+    onlineUsers: number
+    activeSessions: number
+    requests24h: number
+    errors24h: number
+    slow24h: number
+    avgMs24h: number
+    errorRate24h: number
+    totalRequests: number
+    totalErrors: number
+    totalSlow: number
+    avgMsTotal: number
+    errorRateTotal: number
+    hourly: MonitorHour[]
+  }
+  today: {
+    bookings: number
+    checkedIn: number
+    noShow: number
+    checkInRate: number
+    occupiedSlots: number
+    openSlots: number
+    occupancyRate: number
+    pendingBookings: number
+    openRepairs: number
+    processingRepairs: number
+    pendingLoans: number
+    approvedLoans: number
+    overdueLoans: number
+    pendingPasswordResets: number
+    users: number
+  }
 }
 export interface Court {
   id: number
   name: string
+  deleted: boolean
   enabled: boolean
 }
 export interface BookingEvent {

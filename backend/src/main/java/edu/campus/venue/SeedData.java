@@ -16,13 +16,14 @@ public class SeedData implements CommandLineRunner {
     private final UserRepository users; private final VenueRepository venues; private final BookingRepository bookings;
     private final EquipmentRepository equipment;
     private final CampusActivityRepository activities;
+    private final UserProfileRepository profiles;
     private final PasswordEncoder encoder; private final Clock clock; private final Environment env;
     private final CampusRepository campuses; private final CourtRepository courts;
     public SeedData(UserRepository users, VenueRepository venues, BookingRepository bookings, EquipmentRepository equipment,
-                    CampusActivityRepository activities, PasswordEncoder encoder, Clock clock, Environment env,
-                    CampusRepository campuses, CourtRepository courts) {
+                    CampusActivityRepository activities, UserProfileRepository profiles, PasswordEncoder encoder, Clock clock,
+                    Environment env, CampusRepository campuses, CourtRepository courts) {
         this.users = users; this.venues = venues; this.bookings = bookings; this.equipment = equipment;
-        this.activities = activities; this.encoder = encoder; this.clock = clock; this.env = env;
+        this.activities = activities; this.profiles = profiles; this.encoder = encoder; this.clock = clock; this.env = env;
         this.campuses = campuses; this.courts = courts;
     }
     @Override @Transactional public void run(String... args) {
@@ -31,6 +32,7 @@ public class SeedData implements CommandLineRunner {
             users.save(new AppUser("student", encoder.encode(env.getProperty("STUDENT_PASSWORD", "Student123!")), "林同学", "STUDENT"));
             users.save(new AppUser("student2", encoder.encode(env.getProperty("STUDENT_PASSWORD", "Student123!")), "陈同学", "STUDENT"));
         }
+        seedDemoEmails();
         boolean existing = venues.count() > 0;
         var current = venues.findAll();
         var missing = VenueCatalog.items().stream().filter(v -> current.stream()
@@ -62,6 +64,24 @@ public class SeedData implements CommandLineRunner {
         seed(items.get(1), defaultCourts, other, today.plusDays(1), 19, Booking.Status.PENDING, "班级篮球友谊赛");
         seed(items.get(3), defaultCourts, student, today.plusDays(2), 16, Booking.Status.PENDING, "小组力量训练");
     }
+    /**
+     * 给演示学生账号补齐邮箱。缺少邮箱时「忘记密码 → 获取验证码」会直接返回空，
+     * 验收时无法演示要求中的验证码重置流程。
+     * 只在邮箱为空时写入，不覆盖学生自己在个人资料里填写的地址。
+     */
+    private void seedDemoEmails() {
+        Map<String, String> demoEmails = Map.of(
+                "student", "lin@sdu.edu.cn",
+                "student2", "chen@sdu.edu.cn");
+        demoEmails.forEach((username, email) -> users.findByUsername(username).ifPresent(user -> {
+            UserProfile profile = profiles.findById(user.id).orElseGet(() -> new UserProfile(user));
+            if (profile.email == null || profile.email.isBlank()) {
+                profile.email = email;
+                profiles.save(profile);
+            }
+        }));
+    }
+
     private void seedCampusServices(List<Venue> catalog) {
         var court = catalog.stream()
                 .filter(venue -> venue.campus.equals("中心校区") && venue.category.equals("羽毛球"))

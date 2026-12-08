@@ -7,6 +7,7 @@ import { request } from '../api'
 import { notify } from '../state'
 import CourtManager from '../components/CourtManager.vue'
 const managedVenue = ref<Venue>()
+const showDeleted = ref(false)
 const venues = ref<Venue[]>([]),
   loading = ref(true),
   error = ref(''),
@@ -31,12 +32,20 @@ async function load() {
   error.value = ''
   loading.value = true
   try {
-    venues.value = await request<Venue[]>('/api/venues')
+    venues.value = await request<Venue[]>(`/api/admin/venues?includeDeleted=${showDeleted.value}`)
   } catch (e) {
     error.value = (e as Error).message
   } finally {
     loading.value = false
   }
+}
+async function removeOrRestore(v: Venue) {
+  if (!v.deleted && !window.confirm(`确认删除 ${v.name}？删除后不可预约；有未完成预约时无法删除。`)) return
+  try {
+    await request(`/api/admin/venues/${v.id}${v.deleted ? '/restore' : ''}`, { method: v.deleted ? 'POST' : 'DELETE' })
+    notify(v.deleted ? '场馆已恢复' : '场馆已删除')
+    await load()
+  } catch (e) { notify((e as Error).message, true) }
 }
 onMounted(load)
 function edit(v?: Venue) {
@@ -76,6 +85,7 @@ async function save() {
         <h2>场馆台账</h2>
         <p>共 {{ venues.length }} 处场馆</p>
       </div>
+      <label><input v-model="showDeleted" type="checkbox" @change="load" /> 显示已删除</label>
       <Building2 :size="22" class="muted" />
     </div>
     <div v-if="error" class="error-state" role="alert">
@@ -105,12 +115,13 @@ async function save() {
             <td>{{ hourText(v.openHour) }}–{{ hourText(v.closeHour) }}</td>
             <td>
               <span class="status-badge" :class="v.enabled ? 'APPROVED' : 'CANCELLED'"
-                ><i></i>{{ v.enabled ? '开放预约' : '暂停预约' }}</span
+                ><i></i>{{ v.deleted ? '已删除' : v.enabled ? '开放预约' : '暂停预约' }}</span
               >
             </td>
             <td class="align-right">
-              <button class="edit-button" @click="managedVenue = v">场地管理</button>
-              <button class="edit-button" @click="edit(v)"><Pencil :size="14" />编辑</button>
+              <button v-if="!v.deleted" class="edit-button" @click="managedVenue = v">场地管理</button>
+              <button v-if="!v.deleted" class="edit-button" @click="edit(v)"><Pencil :size="14" />编辑</button>
+              <button class="edit-button" @click="removeOrRestore(v)">{{ v.deleted ? '恢复' : '删除' }}</button>
             </td>
           </tr>
         </tbody>

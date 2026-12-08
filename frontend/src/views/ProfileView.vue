@@ -9,12 +9,14 @@ import UserAvatar from '../components/UserAvatar.vue'
 interface Profile {
   displayName: string
   email: string | null
+  recoveryReady: boolean
 }
 
 const router = useRouter()
 const profile = ref<Profile>()
 const displayName = ref('')
 const email = ref('')
+const recoveryReady = ref(false)
 const currentPassword = ref('')
 const newPassword = ref('')
 const pending = ref(false)
@@ -28,6 +30,7 @@ onMounted(async () => {
     profile.value = result
     displayName.value = result.displayName
     email.value = result.email ?? ''
+    recoveryReady.value = result.recoveryReady
   } catch (e) {
     profileError.value = (e as Error).message
   }
@@ -43,6 +46,7 @@ async function saveProfile() {
       body: JSON.stringify({ displayName: displayName.value.trim(), email: email.value.trim() }),
     })
     profile.value = result
+    recoveryReady.value = result.recoveryReady
     if (user.value) user.value = { ...user.value, displayName: result.displayName }
     notify('个人资料已保存')
   } catch (e) {
@@ -151,6 +155,13 @@ function fileSelected(event: Event) {
       <form v-if="ready" class="account-form" @submit.prevent="saveProfile">
         <label class="form-field">显示名称<input v-model="displayName" required maxlength="40" autocomplete="name" /></label>
         <label class="form-field">邮箱<input v-model="email" type="email" maxlength="254" autocomplete="email" /></label>
+        <p class="profile-hint">
+          {{
+            recoveryReady
+              ? '邮箱用于自助重置密码，请保持可用。'
+              : '未绑定邮箱时无法自助重置密码，只能联系管理员。'
+          }}
+        </p>
         <div><button class="button primary" type="submit" :disabled="pending">保存个人资料</button></div>
       </form>
     </section>

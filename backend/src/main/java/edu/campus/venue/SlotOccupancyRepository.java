@@ -19,4 +19,7 @@ public interface SlotOccupancyRepository extends JpaRepository<SlotOccupancy, Lo
                         @Param("nowHour") int nowHour, @Param("pending") Booking.Status pending);
 
     List<SlotOccupancy> findByBookingIdOrderBySlotHour(Long bookingId);
+
+    @Query("select count(s) from SlotOccupancy s where s.slotDate = :date")
+    long countOccupiedOn(@Param("date") LocalDate date);
 }

@@ -28,8 +28,8 @@ public final class ApiModels {
         }
     }
     public record Slot(int hour, String status) {}
-    public record CourtView(Long id, String name, boolean enabled) {
-        static CourtView from(Court court) { return new CourtView(court.id, court.name, court.enabled); }
+    public record CourtView(Long id, String name, boolean enabled, boolean deleted) {
+        static CourtView from(Court court) { return new CourtView(court.id, court.name, court.enabled, court.deleted); }
     }
     public record CourtRequest(@NotBlank @Size(max = 40) String name) {}
     public record CourtStatusRequest(@NotNull Boolean enabled) {}

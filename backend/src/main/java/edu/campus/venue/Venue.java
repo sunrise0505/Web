@@ -20,6 +20,9 @@ public class Venue {
     @Column(nullable = false) public int closeHour;
     @Column(nullable = false) public boolean enabled;
     @Column(nullable = false, length = 20) public String theme;
+    @org.hibernate.annotations.ColumnDefault("false")
+    @Column(nullable = false) public boolean deleted = false;
+
     protected Venue() {}
     public Long getCampusId() { return campusRecord == null ? null : campusRecord.getId(); }
     Venue(String name, String category, String location, String description, int capacity, int openHour, int closeHour, String theme) {
@@ -28,6 +31,7 @@ public class Venue {
         this.capacity = capacity; this.openHour = openHour; this.closeHour = closeHour; this.enabled = true; this.theme = theme;
     }
 
+    public boolean isDeleted() { return deleted; }
     public Long getId() { return id; }
     public String getName() { return name; }
     public String getCampus() { return campus; }

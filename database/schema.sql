@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS venue (
   open_hour INT NOT NULL,
   close_hour INT NOT NULL,
   enabled BIT NOT NULL,
+  deleted BIT NOT NULL DEFAULT b'0',
   theme VARCHAR(20) NOT NULL,
   CONSTRAINT fk_venue_campus FOREIGN KEY (campus_id) REFERENCES campus(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -39,6 +40,7 @@ CREATE TABLE IF NOT EXISTS court (
   venue_id BIGINT NOT NULL,
   name VARCHAR(40) NOT NULL,
   enabled BIT NOT NULL,
+  deleted BIT NOT NULL DEFAULT b'0',
   CONSTRAINT uk_court_venue_name UNIQUE (venue_id, name),
   CONSTRAINT fk_court_venue FOREIGN KEY (venue_id) REFERENCES venue(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -115,4 +117,14 @@ CREATE TABLE IF NOT EXISTS venue_review (
   CONSTRAINT fk_venue_review_booking FOREIGN KEY (booking_id) REFERENCES booking(id),
   CONSTRAINT ck_venue_review_rating CHECK (rating BETWEEN 1 AND 5),
   INDEX idx_venue_review_created (created_at, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 自助重置密码的一次性验证码。只保存 BCrypt 摘要，不保存明文。
+CREATE TABLE IF NOT EXISTS password_recovery_code (
+  user_id BIGINT NOT NULL PRIMARY KEY,
+  code_hash VARCHAR(100) NOT NULL,
+  expires_at DATETIME(6) NOT NULL,
+  attempts INT NOT NULL,
+  created_at DATETIME(6) NOT NULL,
+  CONSTRAINT fk_recovery_code_user FOREIGN KEY (user_id) REFERENCES app_user(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

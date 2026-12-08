@@ -4,6 +4,18 @@ const members = [
   { name: '韩承谕', role: '组员', mark: '韩', work: ['待审核预约过期、时段释放和未签到状态', '工作台查询优化、界面改版与预约交互'] },
   { name: '李宏宇', role: '组员', mark: '李', work: ['场馆收藏、从历史记录再次预约和预约 CSV 导出', '录制项目演示视频'] },
 ]
+const duties = [
+  { module: '需求与架构', owner: '郭宗鑫', duty: '需求梳理、项目初版框架、学校数据库接入', output: '需求文档、系统设计' },
+  { module: '预约规则', owner: '郭宗鑫', duty: '跨校区时间冲突校验、并发加锁、代码审查', output: '集成测试' },
+  { module: '状态流转', owner: '韩承谕', duty: '待审核预约过期、时段释放、未签到状态', output: '预约状态机' },
+  { module: '界面与交互', owner: '韩承谕', duty: '工作台改版、场馆目录与预约交互', output: '前端页面' },
+  { module: '收藏与导出', owner: '李宏宇', duty: '场馆收藏、从历史记录再次预约、预约 CSV 导出', output: '功能与导出' },
+  { module: '账号安全', owner: '郭宗鑫', duty: '学生注册、邮箱验证码重置密码、管理员临时密码申请', output: '验证码流程' },
+  { module: '校园服务', owner: '郭宗鑫', duty: '场馆报修、器材借还、体育活动报名', output: '三个业务模块' },
+  { module: '数据统计与监控', owner: '郭宗鑫', assist: 'TODO', duty: '业务统计、可视化图表、系统监控接口', output: '数据统计页' },
+  { module: '数据维护', owner: '郭宗鑫', duty: '场馆、场地、器材、活动的删除与恢复', output: '软删除与迁移脚本' },
+  { module: '演示与验收', owner: '郭宗鑫 / 李宏宇', duty: '录制演示视频、手动验收、撰写实验报告', output: '演示视频、实验报告' },
+]
 </script>
 
 <template>
@@ -20,4 +32,23 @@ const members = [
       <ul><li v-for="work in member.work" :key="work">{{ work }}</li></ul>
     </article>
   </div>
+  <section class="team-duty" aria-labelledby="team-duty-title">
+    <h2 id="team-duty-title">职责分工</h2>
+    <div class="team-duty-scroll">
+      <table class="data-table team-duty-table">
+        <caption>各功能模块的负责人与主要职责</caption>
+        <thead>
+          <tr><th scope="col">模块</th><th scope="col">负责人</th><th scope="col">主要职责</th><th scope="col">关键产出</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="item in duties" :key="item.module">
+            <td>{{ item.module }}</td>
+            <td><strong>{{ item.owner }}</strong><small v-if="item.assist">协作：{{ item.assist === 'TODO' ? '待确认' : item.assist }}</small></td>
+            <td>{{ item.duty }}</td>
+            <td>{{ item.output }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
 </template>

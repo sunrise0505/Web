@@ -148,8 +148,9 @@ class AccountService {
     }
 
     private static Profile profileView(AppUser user, UserProfile profile) {
-        return new Profile(user.displayName, profile == null ? null : profile.email,
-                profile != null && profile.recoveryHash != null);
+        String email = profile == null ? null : profile.email;
+        // recoveryReady 表示账号已绑定邮箱，满足自助重置密码的前提。
+        return new Profile(user.displayName, email, email != null && !email.isBlank());
     }
 
     private boolean matchesPassword(String password, String hash) {

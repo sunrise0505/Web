@@ -56,6 +56,11 @@
   gap: 15px;
 }
 .team-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.team-duty { margin-top: 33px; }
+.team-duty h2 { margin: 0 0 15px; }
+.team-duty-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.team-duty-table { min-width: 720px; }
+.team-duty-table caption { padding: 14px 16px; color: var(--muted); font-size: 14px; text-align: left; }
 .project-module, .team-member, .project-data, .profile-card, .statistics-panel { padding: 23px; }
 .project-module svg { color: var(--green); }
 .project-module h3 { margin: 9px 0 5px; }

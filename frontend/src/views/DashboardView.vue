@@ -2,10 +2,13 @@
 import { computed, onMounted, ref } from "vue";
 import { ArrowRight, ArrowUpRight, CalendarDays, ClipboardList, Package, Trophy, Users } from "lucide-vue-next";
 import BookingTable from "../components/BookingTable.vue";
+import CountUp from "../components/CountUp.vue";
+import LineChart from "../components/LineChart.vue";
+import SkeletonBlock from "../components/SkeletonBlock.vue";
 import { request } from "../api";
 import { user } from "../state";
 import { hourText } from "../types";
-import type { Booking } from "../types";
+import type { Booking, Dashboard } from "../types";
 import type { RepairTicket, Loan, CampusActivity } from "../campus-services";
 
 const resetNotice = ref("");
@@ -138,6 +141,39 @@ const lastBookable = computed(
   () => new Date(now.value.getTime() + 14 * 24 * 60 * minute),
 );
 
+/* ---------------- 管理员工作台：复用后端 /api/dashboard ---------------- */
+const dashboard = ref<Dashboard>();
+const dashboardLoading = ref(true);
+const dashboardError = ref("");
+let dashboardVersion = 0;
+
+async function loadDashboard(initial = false) {
+  const version = ++dashboardVersion;
+  if (initial) {
+    dashboardLoading.value = true;
+    dashboardError.value = "";
+  }
+  try {
+    const result = await request<Dashboard>("/api/dashboard");
+    if (version !== dashboardVersion) return;
+    dashboard.value = result;
+    dashboardError.value = "";
+  } catch (e) {
+    if (version !== dashboardVersion) return;
+    if (initial) dashboardError.value = (e as Error).message;
+  } finally {
+    if (initial && version === dashboardVersion) dashboardLoading.value = false;
+  }
+}
+
+const adminTrend = computed(() =>
+  (dashboard.value?.trend ?? []).map((day) => ({
+    label: day.date.slice(5).replace("-", "/"),
+    value: day.count,
+    note: `${day.date} · ${day.count} 笔`,
+  })),
+);
+
 async function refresh(initial = false) {
   const version = ++refreshVersion;
   if (initial) {
@@ -167,7 +203,9 @@ function updated(booking: Booking) {
 }
 
 onMounted(() => {
-  if (!admin.value) {
+  if (admin.value) {
+    void loadDashboard(true);
+  } else {
     void refresh(true);
     void loadServices();
   }
@@ -189,6 +227,54 @@ onMounted(() => {
       <ArrowUpRight class="admin-shortcut-arrow" :size="19" aria-hidden="true" />
     </RouterLink>
   </div>
+  <template v-if="admin">
+    <SkeletonBlock v-if="dashboardLoading" :rows="3" chart label="正在加载工作台统计…" />
+    <div v-else-if="dashboardError" class="error-state" role="alert">
+      {{ dashboardError
+      }}<button class="button secondary" @click="loadDashboard(true)">重新加载</button>
+    </div>
+    <template v-else-if="dashboard">
+      <dl class="statistics-summary stagger">
+        <div class="panel" style="--i: 0">
+          <dt>开放预约场馆</dt>
+          <dd><CountUp :value="dashboard.openVenues" /> <small>/ {{ dashboard.venueCount }}</small></dd>
+        </div>
+        <div class="panel" style="--i: 1">
+          <dt>今日预约</dt>
+          <dd><CountUp :value="dashboard.todayBookings" /> <small>笔</small></dd>
+        </div>
+        <div class="panel" style="--i: 2">
+          <dt>待审核申请</dt>
+          <dd><CountUp :value="dashboard.pendingBookings" /> <small>笔</small></dd>
+        </div>
+        <div class="panel" style="--i: 3">
+          <dt>累计预约</dt>
+          <dd><CountUp :value="dashboard.totalBookings" /> <small>笔</small></dd>
+        </div>
+      </dl>
+      <section class="panel admin-trend" aria-labelledby="admin-trend-title">
+        <div class="chart-heading">
+          <h2 id="admin-trend-title">近 7 天预约趋势</h2>
+          <p>按预约使用日期统计，含待审核、已通过与已签到</p>
+        </div>
+        <LineChart :points="adminTrend" unit=" 笔" :height="190" />
+      </section>
+      <section class="admin-recent" aria-labelledby="admin-recent-title">
+        <div class="workbench-history-heading">
+          <h2 id="admin-recent-title">近期预约</h2>
+          <RouterLink to="/bookings" class="workbench-more">
+            全部记录 <ArrowRight :size="16" aria-hidden="true" />
+          </RouterLink>
+        </div>
+        <BookingTable
+          :bookings="dashboard.recentBookings"
+          :show-actions="true"
+          @updated="loadDashboard()"
+          @refresh="loadDashboard()"
+        />
+      </section>
+    </template>
+  </template>
   <template v-else>
   <div class="admin-shortcuts student-shortcuts" aria-label="学生快捷入口">
     <RouterLink v-for="item in studentLinks" :key="item.path" :to="item.path" class="admin-shortcut">
@@ -349,16 +435,28 @@ onMounted(() => {
 
 <style scoped>
 .admin-shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
-.admin-shortcut { display: flex; position: relative; align-items: flex-start; gap: 18px; min-height: 164px; padding: 26px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: inherit; text-decoration: none; transition: border-color .2s, box-shadow .2s; }
-.admin-shortcut:hover { border-color: var(--green); box-shadow: 0 8px 22px #4c20220d; }
+.admin-shortcut { display: flex; position: relative; align-items: flex-start; gap: 18px; min-height: 164px; padding: 26px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: inherit; text-decoration: none; transition: border-color .2s, box-shadow .2s, transform .2s var(--ease-out); }
+.admin-shortcut:hover { border-color: var(--green); box-shadow: 0 8px 22px #4c20220d; transform: translateY(-3px); }
 .admin-shortcut:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
-.admin-shortcut-icon { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 10px; color: var(--green); background: var(--green-soft); }
+.admin-shortcut-icon { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 10px; color: var(--green); background: var(--green-soft); transition: transform .2s var(--ease-spring); }
+.admin-shortcut:hover .admin-shortcut-icon { transform: scale(1.08) rotate(-4deg); }
 .admin-shortcut-copy { display: flex; flex-direction: column; gap: 9px; padding-top: 2px; }
 .admin-shortcut-copy strong { font-size: 19px; }
 .admin-shortcut-copy span { color: var(--muted); font-size: 14px; }
-.admin-shortcut-arrow { position: absolute; right: 20px; top: 20px; color: var(--muted); }
-@media (max-width: 900px) { .admin-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .admin-shortcuts { grid-template-columns: 1fr; } .admin-shortcut { min-height: 125px; } }
+.admin-shortcut-arrow { position: absolute; right: 20px; top: 20px; color: var(--muted); transition: transform .2s var(--ease-out), color .2s ease; }
+.admin-shortcut:hover .admin-shortcut-arrow { color: var(--green); transform: translate(2px, -2px); }
+.admin-shortcuts { animation: fade-up var(--dur-base) var(--ease-out) both; }
+.admin-shortcuts > * { animation: fade-up var(--dur-base) var(--ease-out) both; }
+.admin-shortcuts > *:nth-child(2) { animation-delay: 55ms; }
+.admin-shortcuts > *:nth-child(3) { animation-delay: 110ms; }
+.admin-shortcuts > *:nth-child(4) { animation-delay: 165ms; }
+.admin-shortcuts > *:nth-child(5) { animation-delay: 220ms; }
+.statistics-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 24px 0 16px; }
+.admin-trend { margin-bottom: 22px; padding: 23px; }
+.admin-trend h2 { margin: 0 0 3px; font-size: 16px; }
+.admin-recent { margin-top: 8px; }
+@media (max-width: 900px) { .admin-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .statistics-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .admin-shortcuts { grid-template-columns: 1fr; } .admin-shortcut { min-height: 125px; } .statistics-summary { grid-template-columns: 1fr; } }
 .student-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 30px; }
 @media (max-width: 560px) { .student-shortcuts { grid-template-columns: 1fr; } }
 </style>

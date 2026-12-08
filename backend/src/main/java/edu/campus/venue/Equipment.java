@@ -18,6 +18,9 @@ class Equipment {
     @Column(nullable = false) int available;
     @Column(nullable = false) boolean enabled;
 
+    @org.hibernate.annotations.ColumnDefault("false")
+    @Column(nullable = false) boolean deleted = false;
+
     public Long getId() { return id; }
     public String getName() { return name; }
 }

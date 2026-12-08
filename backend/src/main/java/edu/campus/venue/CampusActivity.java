@@ -24,5 +24,8 @@ class CampusActivity {
     @Column(nullable = false) LocalDateTime signupDeadline;
     @Column(nullable = false) boolean published;
 
+    @org.hibernate.annotations.ColumnDefault("false")
+    @Column(nullable = false) boolean deleted = false;
+
     public Long getId() { return id; }
 }

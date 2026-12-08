@@ -9,6 +9,7 @@ const props = defineProps<{ venue: Venue }>()
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const courts = ref<Court[]>([])
+const showDeleted = ref(false)
 const name = ref('')
 const busy = ref(false)
 const loading = ref(true)
@@ -19,7 +20,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    courts.value = await request<Court[]>(`/api/venues/${props.venue.id}/courts`)
+    courts.value = await request<Court[]>(`${path}?includeDeleted=${showDeleted.value}`)
   } catch (e) {
     error.value = (e as Error).message
   } finally { loading.value = false }
@@ -42,6 +43,16 @@ async function save(court?: Court) {
   } finally { busy.value = false }
 }
 
+async function removeOrRestore(court: Court) {
+  if (!court.deleted && !window.confirm(`确认删除 ${court.name}？有未完成预约时无法删除，默认场地不可删除。`)) return
+  if (busy.value) return
+  busy.value = true
+  try {
+    await request(`${path}/${court.id}${court.deleted ? '/restore' : ''}`, { method: court.deleted ? 'POST' : 'DELETE' })
+    notify(court.deleted ? '场地已恢复' : '场地已删除')
+    await load()
+  } catch (e) { error.value = (e as Error).message } finally { busy.value = false }
+}
 onMounted(() => {
   dialog.value?.showModal()
   void load()
@@ -55,13 +66,15 @@ onMounted(() => {
       <button type="button" class="icon-button" aria-label="关闭场地管理" :disabled="busy" @click="dialog?.close()"><X :size="19" /></button>
     </div>
     <p class="muted">{{ venue.name }} · {{ venue.campus }}</p>
+    <label><input v-model="showDeleted" type="checkbox" @change="load" /> 显示已删除</label>
     <p v-if="loading" role="status">正在读取场地…</p>
     <p v-else-if="!courts.length" class="muted">添加场地时会为旧预约建立默认场地。</p>
     <ul v-else class="booking-event-list">
       <li v-for="court in courts" :key="court.id">
         <strong>{{ court.name }}</strong>
-        <span>{{ court.enabled ? '开放预约' : '暂停预约' }}</span>
-        <button type="button" class="button secondary" :disabled="busy" @click="save(court)">{{ court.enabled ? '暂停' : '启用' }}</button>
+        <span>{{ court.deleted ? '已删除' : court.enabled ? '开放预约' : '暂停预约' }}</span>
+        <button v-if="!court.deleted" type="button" class="button secondary" :disabled="busy" @click="save(court)">{{ court.enabled ? '暂停' : '启用' }}</button>
+        <button v-if="court.name !== '默认场地'" type="button" class="button secondary" :disabled="busy" @click="removeOrRestore(court)">{{ court.deleted ? '恢复' : '删除' }}</button>
       </li>
     </ul>
     <form @submit.prevent="save()">

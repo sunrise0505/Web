@@ -10,6 +10,7 @@ import type { Venue } from '../types'
 
 const admin = computed(() => user.value?.role === 'ADMIN')
 const inventory = ref<EquipmentItem[]>([])
+const showDeleted = ref(false)
 const loans = ref<Loan[]>([])
 const venues = ref<Venue[]>([])
 const pickup = ref(0)
@@ -32,7 +33,7 @@ const filteredLoans = computed(() => loans.value.filter(loan => !loanFilter.valu
 
 async function load() {
   const [items, records] = await Promise.all([
-    request<EquipmentItem[]>(admin.value ? '/api/admin/equipment' : '/api/equipment'),
+    request<EquipmentItem[]>(admin.value ? `/api/admin/equipment?includeDeleted=${showDeleted.value}` : '/api/equipment'),
     request<Loan[]>(admin.value ? '/api/admin/equipment-loans' : '/api/equipment-loans'),
   ])
   inventory.value = items
@@ -86,6 +87,10 @@ async function saveItem() {
   }), '器材已保存')) showItemForm.value = false
 }
 
+async function removeOrRestore(item: EquipmentItem) {
+  if (!item.deleted && !window.confirm(`确认删除 ${item.name}？有未完成借用单时无法删除。`)) return
+  await execute(() => request(`/api/admin/equipment/${item.id}${item.deleted ? '/restore' : ''}`, { method: item.deleted ? 'POST' : 'DELETE' }), item.deleted ? '器材已恢复' : '器材已删除')
+}
 async function submitLoan() {
   const items = selected.value.map(item => ({ equipmentId: item.id, quantity: quantities.value[item.id] }))
   if (await execute(() => request('/api/equipment-loans', {
@@ -117,6 +122,7 @@ function process(loan: Loan, action: 'approve' | 'reject' | 'issue' | 'return' |
   <p v-if="loading" role="status">正在读取器材资料…</p>
   <p v-else-if="error" role="alert" class="form-error">{{ error }}</p>
   <template v-else-if="tab === 'catalog'">
+    <label v-if="admin"><input v-model="showDeleted" type="checkbox" @change="load" /> 显示已删除</label>
     <form v-if="admin && showItemForm" class="panel service-form" @submit.prevent="saveItem">
       <h2>{{ editing ? '编辑器材' : '新建器材' }}</h2>
       <div class="service-form-grid">
@@ -151,14 +157,17 @@ function process(loan: Loan, action: 'approve' | 'reject' | 'issue' | 'return' |
           <header class="service-card-heading">
             <div><h2>{{ item.name }}</h2><p>{{ item.campus }} · {{ item.venueName }}</p></div>
             <span class="service-tag" :data-state="item.enabled && item.available ? 'OPEN' : 'CLOSED'">
-              {{ !item.enabled ? '暂停借用' : item.available ? '可借' : '已借完' }}
+              {{ item.deleted ? '已删除' : !item.enabled ? '暂停借用' : item.available ? '可借' : '已借完' }}
             </span>
           </header>
           <p v-if="item.description" class="service-body">{{ item.description }}</p>
           <dl class="service-facts"><div><dt>可借库存</dt><dd>{{ item.available }} / {{ item.stock }}</dd></div></dl>
           <div class="service-actions">
-            <button v-if="admin" class="button secondary" @click="editItem(item)">编辑器材</button>
-            <button v-else class="button secondary" :disabled="!item.available || Boolean(quantities[item.id])" @click="quantities[item.id] = 1">
+            <template v-if="admin">
+              <button v-if="!item.deleted" class="button secondary" @click="editItem(item)">编辑器材</button>
+              <button class="button secondary" :disabled="busy" @click="removeOrRestore(item)">{{ item.deleted ? '恢复' : '删除' }}</button>
+            </template>
+            <button v-else class="button secondary" :disabled="!item.enabled || !item.available || Boolean(quantities[item.id])" @click="quantities[item.id] = 1">
               {{ quantities[item.id] ? '已选入借用单' : '加入借用单' }}
             </button>
           </div>

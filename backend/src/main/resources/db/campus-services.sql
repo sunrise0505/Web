@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS equipment (
   stock INT NOT NULL,
   available INT NOT NULL,
   enabled BIT NOT NULL,
+  deleted BIT NOT NULL DEFAULT b'0',
   CONSTRAINT fk_equipment_venue FOREIGN KEY (venue_id) REFERENCES venue(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -60,6 +61,7 @@ CREATE TABLE IF NOT EXISTS campus_activity (
   starts_at DATETIME(6) NOT NULL,
   signup_deadline DATETIME(6) NOT NULL,
   published BIT NOT NULL,
+  deleted BIT NOT NULL DEFAULT b'0',
   CONSTRAINT fk_activity_venue FOREIGN KEY (venue_id) REFERENCES venue(id),
   CONSTRAINT fk_activity_organizer FOREIGN KEY (organizer_id) REFERENCES app_user(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

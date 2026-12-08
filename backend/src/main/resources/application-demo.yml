@@ -13,3 +13,6 @@ spring:
       ddl-auto: update
 app:
   seed-enabled: true
+  recovery:
+    mail-enabled: false
+    demo-echo: true

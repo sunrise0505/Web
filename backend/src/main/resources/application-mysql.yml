@@ -9,9 +9,12 @@ spring:
   sql:
     init:
       mode: always
-      schema-locations: classpath:db/review-features.sql,classpath:db/campus-services.sql
+      schema-locations: classpath:db/review-features.sql,classpath:db/campus-services.sql,classpath:db/recovery-codes.sql
   jpa:
     hibernate:
       ddl-auto: validate
 app:
   seed-enabled: ${APP_SEED_ENABLED:false}
+  recovery:
+    mail-enabled: ${APP_RECOVERY_MAIL_ENABLED:false}
+    demo-echo: ${APP_RECOVERY_DEMO_ECHO:true}

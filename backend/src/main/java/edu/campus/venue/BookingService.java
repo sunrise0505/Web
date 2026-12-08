@@ -40,7 +40,9 @@ public class BookingService {
     }
     public List<ApiModels.Slot> slots(Long venueId, LocalDate date, Long courtId) {
         Venue venue = venues.findById(venueId).orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "场馆不存在"));
+        if (venue.deleted) throw new ResponseStatusException(NOT_FOUND, "场馆不存在");
         Court court = selectCourt(venue, courtId);
+        if (court != null && court.deleted) throw new ResponseStatusException(NOT_FOUND, "场地不存在");
         LocalDateTime now = LocalDateTime.now(clock);
         validateDate(date, now.toLocalDate());
         Set<Integer> occupied = new HashSet<>();
@@ -63,7 +65,9 @@ public class BookingService {
                 .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "请先登录"));
         if (!user.role.equals("STUDENT")) throw new ResponseStatusException(FORBIDDEN, "管理员账号仅用于管理，请使用学生账号预约");
         Venue venue = venues.lockById(request.venueId()).orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "场馆不存在"));
+        if (venue.deleted) throw new ResponseStatusException(NOT_FOUND, "场馆不存在");
         Court court = selectCourt(venue, request.courtId());
+        if (court != null && court.deleted) throw new ResponseStatusException(NOT_FOUND, "场地不存在");
         if (court == null) court = courts.save(new Court(venue, Court.DEFAULT_NAME));
         LocalDateTime now = LocalDateTime.now(clock);
         validateDate(request.date(), now.toLocalDate());

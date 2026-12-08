@@ -26,6 +26,7 @@ export interface EquipmentItem {
   description: string
   stock: number
   available: number
+  deleted: boolean
   enabled: boolean
 }
 
@@ -59,6 +60,7 @@ export interface CampusActivity {
   startsAt: string
   signupDeadline: string
   published: boolean
+  deleted: boolean
   status: ActivityStatus
   myEnrollment: 'NONE' | 'ENROLLED' | 'CANCELLED'
   canEnroll: boolean
