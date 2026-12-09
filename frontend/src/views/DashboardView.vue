@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { ArrowRight, ArrowUpRight, CalendarDays, ClipboardList, Package, Trophy, Users } from "lucide-vue-next";
+import { ArrowRight, ArrowUpRight, CalendarDays, ClipboardList, HandHeart, Package, Search, Trophy, Users } from "lucide-vue-next";
 import BookingTable from "../components/BookingTable.vue";
 import CountUp from "../components/CountUp.vue";
 import LineChart from "../components/LineChart.vue";
@@ -66,6 +66,8 @@ const adminLinks = [
   { path: "/repairs", label: "场馆报修", description: "受理并处理报修工单", icon: ClipboardList },
   { path: "/equipment", label: "器材借还", description: "管理器材与借还申请", icon: Package },
   { path: "/activities", label: "体育活动", description: "发布活动并查看报名", icon: Trophy },
+  { path: "/lost-found", label: "失物招领", description: "查看失物并核验认领申请", icon: Search },
+  { path: "/volunteering", label: "志愿服务", description: "设置班次并确认服务时长", icon: HandHeart },
   { path: "/accounts", label: "用户管理", description: "管理账号与密码申请", icon: Users },
 ];
 const studentLinks = computed(() => [
@@ -73,6 +75,8 @@ const studentLinks = computed(() => [
   { path: "/repairs", label: "场馆报修", detail: serviceCards.value.find(card => card.path === "/repairs")?.detail ?? "提交与查看报修", icon: ClipboardList },
   { path: "/equipment", label: "器材借还", detail: serviceCards.value.find(card => card.path === "/equipment")?.detail ?? "申请借用与查看记录", icon: Package },
   { path: "/activities", label: "体育活动", detail: serviceCards.value.find(card => card.path === "/activities")?.detail ?? "查看与报名活动", icon: Trophy },
+  { path: "/lost-found", label: "失物招领", detail: "发布寻物或拾获信息", icon: Search },
+  { path: "/volunteering", label: "志愿服务", detail: "报名班次并查看服务时长", icon: HandHeart },
 ]);
 const bookings = ref<Booking[]>([]);
 const loading = ref(true);
