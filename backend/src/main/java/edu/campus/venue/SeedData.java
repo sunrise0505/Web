@@ -2,6 +2,7 @@ package edu.campus.venue;
 
 import java.time.*;
 import java.util.*;
+import jakarta.persistence.EntityManager;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.env.Environment;
@@ -19,12 +20,14 @@ public class SeedData implements CommandLineRunner {
     private final UserProfileRepository profiles;
     private final PasswordEncoder encoder; private final Clock clock; private final Environment env;
     private final CampusRepository campuses; private final CourtRepository courts;
+    private final EntityManager db;
     public SeedData(UserRepository users, VenueRepository venues, BookingRepository bookings, EquipmentRepository equipment,
                     CampusActivityRepository activities, UserProfileRepository profiles, PasswordEncoder encoder, Clock clock,
-                    Environment env, CampusRepository campuses, CourtRepository courts) {
+                    Environment env, CampusRepository campuses, CourtRepository courts, EntityManager db) {
         this.users = users; this.venues = venues; this.bookings = bookings; this.equipment = equipment;
         this.activities = activities; this.profiles = profiles; this.encoder = encoder; this.clock = clock; this.env = env;
         this.campuses = campuses; this.courts = courts;
+        this.db = db;
     }
     @Override @Transactional public void run(String... args) {
         if (users.count() == 0) {
@@ -49,7 +52,9 @@ public class SeedData implements CommandLineRunner {
             bookings.assignLegacyCourt(venue.id, court);
         }
         if (!env.acceptsProfiles(Profiles.of("demo"))) return;
-        seedCampusServices(venues.findAll());
+        var catalog = venues.findAll();
+        seedCampusServices(catalog);
+        seedLostFound(catalog);
         if (existing) return;
         courts.save(new Court(items.getFirst(), "2 号场"));
         AppUser student = users.findByUsername("student").orElseThrow();
@@ -108,6 +113,58 @@ public class SeedData implements CommandLineRunner {
             });
         }
     }
+
+    private void seedLostFound(List<Venue> catalog) {
+        var student = users.findByUsername("student").filter(u -> "STUDENT".equals(u.role));
+        var other = users.findByUsername("student2").filter(u -> "STUDENT".equals(u.role));
+        if (student.isEmpty() || other.isEmpty()) return;
+
+        LocalDateTime now = LocalDateTime.now(clock);
+        List<LostSample> samples = List.of(
+                new LostSample("中心校区", LostItem.Kind.FOUND, "蓝色运动水杯", "在场馆入口的长椅旁拾到，认领时请描述杯底特征。", 0, false, null),
+                new LostSample("兴隆山校区", LostItem.Kind.LOST, "黑色护腕", "训练结束后发现少了一只护腕，可能落在场边休息区。", 1, false, null),
+                new LostSample("软件园校区", LostItem.Kind.FOUND, "羽毛球拍套", "整理场地时在球网旁发现空拍套，请说明拉链或内衬特征。", 2, false, "拍套拉链上系着一根橙色短绳。"),
+                new LostSample("青岛校区", LostItem.Kind.LOST, "灰色运动外套", "使用场馆后忘了带走，可能放在看台靠通道的位置。", 3, false, null),
+                new LostSample("威海校区", LostItem.Kind.FOUND, "白色毛巾", "在休息区拾到，已核验并交还失主。", 4, true, "毛巾边角有一个绿色小标记。"),
+                new LostSample("洪家楼校区", LostItem.Kind.LOST, "深蓝色跳绳", "离开场馆时忘了收起，可能落在入口附近的置物架上。", 5, false, null)
+        );
+        for (int i = 0; i < samples.size(); i++) {
+            var sample = samples.get(i);
+            Venue venue = catalog.stream().filter(v -> !v.deleted && v.campus.equals(sample.campus()))
+                    .min(Comparator.comparing(v -> v.id)).orElse(null);
+            if (venue == null) continue;
+            AppUser publisher = i % 2 == 0 ? student.get() : other.get();
+            String title = "演示 · " + sample.title();
+            // Use the fixed demo title and publisher so restarting preserves user changes.
+            boolean exists = !db.createQuery("""
+                    select i.id from LostItem i where i.title = :title and i.publisher.id in :publishers
+                    """, Long.class).setParameter("title", title)
+                    .setParameter("publishers", List.of(student.get().id, other.get().id)).setMaxResults(1)
+                    .getResultList().isEmpty();
+            if (exists) continue;
+            var item = new LostItem();
+            item.venue = venue;
+            item.publisher = publisher;
+            item.kind = sample.kind();
+            item.title = title;
+            item.description = sample.description();
+            item.state = sample.returned() ? LostItem.State.RETURNED : LostItem.State.OPEN;
+            item.createdAt = now.minusDays(sample.daysAgo()).minusHours(1);
+            item.occurrenceDate = item.createdAt.toLocalDate();
+            db.persist(item);
+            if (sample.proof() == null) continue;
+            var claim = new LostClaim();
+            claim.item = item;
+            claim.student = i % 2 == 0 ? other.get() : student.get();
+            claim.proof = sample.proof();
+            claim.createdAt = item.createdAt.plusMinutes(30);
+            claim.state = sample.returned() ? LostClaim.State.ACCEPTED : LostClaim.State.PENDING;
+            db.persist(claim);
+        }
+    }
+
+    private record LostSample(String campus, LostItem.Kind kind, String title, String description,
+                              int daysAgo, boolean returned, String proof) {}
 
     private static Equipment demoEquipment(Venue venue, String name, String description, int stock) {
         Equipment item = new Equipment();
