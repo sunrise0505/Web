@@ -1,6 +1,7 @@
 package edu.campus.venue;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 import jakarta.validation.Valid;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,7 +28,9 @@ public class VenueController {
     @DeleteMapping("/api/admin/venues/{id}") @ResponseStatus(NO_CONTENT) @Transactional(isolation = Isolation.READ_COMMITTED)
     void deleteVenue(@PathVariable Long id) {
         Venue venue = venues.lockById(id).orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "场馆不存在"));
-        if (bookingRecords.existsByVenueIdAndDateGreaterThanEqualAndStatusIn(id, LocalDate.now(clock), List.of(Booking.Status.PENDING, Booking.Status.APPROVED)))
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (bookingRecords.existsActiveForVenue(id, now.toLocalDate(), now.getHour(),
+                Booking.Status.PENDING, Booking.Status.APPROVED, Booking.Status.CHECKED_IN))
             throw new ResponseStatusException(CONFLICT, "请先取消或处理该场馆未结束的预约");
         venue.deleted = true;
     }
@@ -42,13 +45,16 @@ public class VenueController {
         venues.lockById(id).orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "场馆不存在"));
         Court court = courts.findByIdAndVenueId(courtId, id).orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "场地不存在"));
         if (Court.DEFAULT_NAME.equals(court.name)) throw new ResponseStatusException(CONFLICT, "默认场地不可删除");
-        if (bookingRecords.existsByCourtIdAndDateGreaterThanEqualAndStatusIn(courtId, LocalDate.now(clock), List.of(Booking.Status.PENDING, Booking.Status.APPROVED)))
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (bookingRecords.existsActiveForCourt(courtId, now.toLocalDate(), now.getHour(),
+                Booking.Status.PENDING, Booking.Status.APPROVED, Booking.Status.CHECKED_IN))
             throw new ResponseStatusException(CONFLICT, "请先取消或处理该场地未结束的预约");
         court.deleted = true;
     }
     @PostMapping("/api/admin/venues/{id}/courts/{courtId}/restore") @ResponseStatus(NO_CONTENT) @Transactional(isolation = Isolation.READ_COMMITTED)
     void restoreCourt(@PathVariable Long id, @PathVariable Long courtId) {
-        venues.lockById(id).filter(v -> !v.deleted).orElseThrow(() -> new ResponseStatusException(CONFLICT, "请先恢复所属场馆"));
+        Venue venue = venues.lockById(id).orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "场馆不存在"));
+        if (venue.deleted) throw new ResponseStatusException(CONFLICT, "请先恢复所属场馆");
         courts.findByIdAndVenueId(courtId, id).orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "场地不存在")).deleted = false;
     }
     @GetMapping("/api/venues/{id}/slots") List<ApiModels.Slot> slots(@PathVariable Long id, @RequestParam LocalDate date,

@@ -40,7 +40,9 @@ class EquipmentController {
 
     @GetMapping("/api/admin/equipment")
     List<ItemView> inventory(@RequestParam(defaultValue = "false") boolean includeDeleted) {
-        return equipment.findAllByOrderByNameAscIdAsc().stream().filter(e -> includeDeleted || !e.deleted).map(ItemView::from).toList();
+        return equipment.findAllByOrderByNameAscIdAsc().stream()
+                .filter(e -> includeDeleted || (!e.deleted && !e.venue.isDeleted()))
+                .map(ItemView::from).toList();
     }
 
     @PostMapping("/api/admin/equipment")
@@ -59,6 +61,7 @@ class EquipmentController {
     ItemView update(@PathVariable Long id, @Valid @RequestBody ItemForm form) {
         Equipment item = lockedItem(id);
         if (item.deleted) throw new ResponseStatusException(CONFLICT, "请先恢复器材");
+        if (item.venue.isDeleted()) throw new ResponseStatusException(CONFLICT, "请先恢复所属场馆");
         if (!item.venue.getId().equals(form.venueId())) {
             throw new ResponseStatusException(BAD_REQUEST, "请在新场馆新建器材");
         }

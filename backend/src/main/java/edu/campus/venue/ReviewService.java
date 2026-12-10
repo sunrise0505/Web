@@ -26,7 +26,9 @@ public class ReviewService {
 
     public ReviewModels.ReviewPage forVenue(Long venueId, int page) {
         Pageable pageable = pageRequest(page);
-        if (!venues.existsById(venueId)) throw new ResponseStatusException(NOT_FOUND, "场馆不存在");
+        if (venues.findById(venueId).filter(v -> !v.deleted).isEmpty()) {
+            throw new ResponseStatusException(NOT_FOUND, "场馆不存在");
+        }
         var result = reviews.findByBookingVenueIdOrderByCreatedAtDescIdDesc(venueId, pageable);
         return new ReviewModels.ReviewPage(result.getContent().stream().map(ReviewModels.ReviewView::publicView).toList(),
                 result.getTotalElements(), result.getTotalPages(), result.getNumber(), reviews.averageRating(venueId));

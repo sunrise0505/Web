@@ -1,6 +1,7 @@
 package edu.campus.venue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Locale;
 import java.util.Map;
 import org.springframework.context.annotation.*;
 import org.springframework.http.HttpStatus;
@@ -19,8 +20,11 @@ import org.springframework.security.web.session.HttpSessionEventPublisher;
 public class SecurityConfig {
     @Bean PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(); }
     @Bean UserDetailsService userDetailsService(UserRepository users) {
-        return username -> users.findByUsername(username).map(u -> User.withUsername(u.username)
-                .password(u.passwordHash).roles(u.role).build()).orElseThrow(() -> new UsernameNotFoundException("用户不存在"));
+        return username -> {
+            String normalized = username == null ? "" : username.trim().toLowerCase(Locale.ROOT);
+            return users.findByUsername(normalized).map(u -> User.withUsername(u.username)
+                    .password(u.passwordHash).roles(u.role).build()).orElseThrow(() -> new UsernameNotFoundException("用户不存在"));
+        };
     }
     @Bean SessionRegistry sessionRegistry() { return new SessionRegistryImpl(); }
     @Bean HttpSessionEventPublisher sessionEvents() { return new HttpSessionEventPublisher(); }

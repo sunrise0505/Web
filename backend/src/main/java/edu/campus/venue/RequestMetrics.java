@@ -114,11 +114,12 @@ class RequestMetrics {
     private void resetBucket(int index, long hour) {
         synchronized (this) {
             if (bucketHour.get(index) == hour) return;
-            bucketHour.set(index, hour);
             requests.set(index, 0);
             errors.set(index, 0);
             slow.set(index, 0);
             nanos.set(index, 0);
+            // 先清零再写入新小时，避免并发线程看到新小时后被后续清零覆盖计数。
+            bucketHour.set(index, hour);
         }
     }
 

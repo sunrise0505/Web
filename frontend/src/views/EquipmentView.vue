@@ -41,6 +41,15 @@ async function load() {
   if (!pickupChoices.value.some(choice => choice.id === pickup.value)) pickup.value = pickupChoices.value[0]?.id ?? 0
 }
 
+async function reload() {
+  try {
+    error.value = ''
+    await load()
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+
 onMounted(async () => {
   try {
     const [, venueList] = await Promise.all([load(), admin.value ? request<Venue[]>('/api/venues') : Promise.resolve([])])
@@ -122,7 +131,7 @@ function process(loan: Loan, action: 'approve' | 'reject' | 'issue' | 'return' |
   <p v-if="loading" role="status">正在读取器材资料…</p>
   <p v-else-if="error" role="alert" class="form-error">{{ error }}</p>
   <template v-else-if="tab === 'catalog'">
-    <label v-if="admin"><input v-model="showDeleted" type="checkbox" @change="load" /> 显示已删除</label>
+    <label v-if="admin"><input v-model="showDeleted" type="checkbox" @change="reload" /> 显示已删除</label>
     <form v-if="admin && showItemForm" class="panel service-form" @submit.prevent="saveItem">
       <h2>{{ editing ? '编辑器材' : '新建器材' }}</h2>
       <div class="service-form-grid">

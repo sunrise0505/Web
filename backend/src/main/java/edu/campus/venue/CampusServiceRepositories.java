@@ -1,6 +1,7 @@
 package edu.campus.venue;
 
 import jakarta.persistence.LockModeType;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.*;
@@ -69,6 +70,8 @@ interface EquipmentLoanRepository extends JpaRepository<EquipmentLoan, Long> {
     List<EquipmentLoan> findByBorrowerIdOrderByCreatedAtDescIdDesc(Long borrowerId);
 
     long countByStatus(EquipmentLoan.Status status);
+
+    long countByStatusAndDueDateBefore(EquipmentLoan.Status status, LocalDate date);
     @Query("select count(i) > 0 from EquipmentLoanItem i where i.equipment.id = :id and i.loan.status in :statuses")
     boolean hasActiveForItem(@Param("id") Long id, @Param("statuses") java.util.Collection<EquipmentLoan.Status> statuses);
 
@@ -91,6 +94,9 @@ interface CampusActivityRepository extends JpaRepository<CampusActivity, Long> {
 
     long countByPublishedTrue();
 
+    @Query("select count(a) from CampusActivity a where a.deleted = false and a.venue.deleted = false")
+    long countActiveActivities();
+
     @Query("""
             select count(a) as total, coalesce(sum(a.capacity), 0) as capacity
             from CampusActivity a where a.published = true and a.deleted = false and a.venue.deleted = false
@@ -111,6 +117,9 @@ interface ActivityEnrollmentRepository extends JpaRepository<ActivityEnrollment,
     long countByActivityIdAndActiveTrue(Long activityId);
 
     long countByActiveTrue();
+
+    @Query("select count(e) from ActivityEnrollment e where e.active = true and e.activity.published = true and e.activity.deleted = false and e.activity.venue.deleted = false")
+    long countActiveInPublished();
 
     Optional<ActivityEnrollment> findByActivityIdAndStudentId(Long activityId, Long studentId);
 

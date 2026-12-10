@@ -34,6 +34,15 @@ async function load() {
   activities.value = await request<CampusActivity[]>(admin.value ? `/api/admin/activities?includeDeleted=${showDeleted.value}` : '/api/activities')
 }
 
+async function reload() {
+  try {
+    error.value = ''
+    await load()
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+
 onMounted(async () => {
   try {
     const [, venueList] = await Promise.all([load(), admin.value ? request<Venue[]>('/api/venues') : Promise.resolve([])])
@@ -141,7 +150,7 @@ async function showRoster(activity: CampusActivity) {
   </form>
 
   <div class="service-filters">
-    <label v-if="admin"><input v-model="showDeleted" type="checkbox" @change="load" /> 显示已删除</label>
+    <label v-if="admin"><input v-model="showDeleted" type="checkbox" @change="reload" /> 显示已删除</label>
     <label class="form-field">搜索活动<input v-model="keyword" type="search" placeholder="活动名称、场馆或校区" /></label>
     <div v-if="!admin" class="service-tabs" role="group" aria-label="活动列表范围">
       <button type="button" :aria-pressed="!mine" @click="mine = false">全部活动</button>

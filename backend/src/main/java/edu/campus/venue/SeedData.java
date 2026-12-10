@@ -19,12 +19,13 @@ public class SeedData implements CommandLineRunner {
     private final UserProfileRepository profiles;
     private final PasswordEncoder encoder; private final Clock clock; private final Environment env;
     private final CampusRepository campuses; private final CourtRepository courts;
+    private final SlotOccupancyRepository slots;
     public SeedData(UserRepository users, VenueRepository venues, BookingRepository bookings, EquipmentRepository equipment,
                     CampusActivityRepository activities, UserProfileRepository profiles, PasswordEncoder encoder, Clock clock,
-                    Environment env, CampusRepository campuses, CourtRepository courts) {
+                    Environment env, CampusRepository campuses, CourtRepository courts, SlotOccupancyRepository slots) {
         this.users = users; this.venues = venues; this.bookings = bookings; this.equipment = equipment;
         this.activities = activities; this.profiles = profiles; this.encoder = encoder; this.clock = clock; this.env = env;
-        this.campuses = campuses; this.courts = courts;
+        this.campuses = campuses; this.courts = courts; this.slots = slots;
     }
     @Override @Transactional public void run(String... args) {
         if (users.count() == 0) {
@@ -126,5 +127,10 @@ public class SeedData implements CommandLineRunner {
         b.createdAt = planned.isBefore(now) ? planned : now.minusHours(1);
         if (status == Booking.Status.CHECKED_IN) b.checkedInAt = day.atTime(hour, 0);
         bookings.save(b);
+        if (status == Booking.Status.PENDING || status == Booking.Status.APPROVED) {
+            for (int h = b.startHour; h < b.startHour + b.durationHours; h++) {
+                slots.save(new SlotOccupancy(b, h));
+            }
+        }
     }
 }

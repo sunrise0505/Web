@@ -15,8 +15,31 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
     List<Booking> findByVenueIdAndDate(Long venueId, LocalDate date);
     List<Booking> findByUserIdAndDate(Long userId, LocalDate date);
 
-    boolean existsByVenueIdAndDateGreaterThanEqualAndStatusIn(Long venueId, LocalDate date, Collection<Booking.Status> statuses);
-    boolean existsByCourtIdAndDateGreaterThanEqualAndStatusIn(Long courtId, LocalDate date, Collection<Booking.Status> statuses);
+    @Query("""
+            select count(b) > 0 from Booking b
+            where b.venue.id = :venueId
+              and b.status in (:pending, :approved, :checkedIn)
+              and (b.date > :today or (b.date = :today and (
+                  (b.status = :pending and b.startHour > :nowHour)
+                  or (b.status <> :pending and b.startHour + b.durationHours > :nowHour)
+              )))
+            """)
+    boolean existsActiveForVenue(@Param("venueId") Long venueId, @Param("today") LocalDate today, @Param("nowHour") int nowHour,
+                                 @Param("pending") Booking.Status pending, @Param("approved") Booking.Status approved,
+                                 @Param("checkedIn") Booking.Status checkedIn);
+
+    @Query("""
+            select count(b) > 0 from Booking b
+            where b.court.id = :courtId
+              and b.status in (:pending, :approved, :checkedIn)
+              and (b.date > :today or (b.date = :today and (
+                  (b.status = :pending and b.startHour > :nowHour)
+                  or (b.status <> :pending and b.startHour + b.durationHours > :nowHour)
+              )))
+            """)
+    boolean existsActiveForCourt(@Param("courtId") Long courtId, @Param("today") LocalDate today, @Param("nowHour") int nowHour,
+                                 @Param("pending") Booking.Status pending, @Param("approved") Booking.Status approved,
+                                 @Param("checkedIn") Booking.Status checkedIn);
 
     @Modifying
     @Query("update Booking b set b.court = :court where b.venue.id = :venueId and b.court is null")

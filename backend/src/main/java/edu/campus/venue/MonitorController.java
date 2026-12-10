@@ -144,7 +144,7 @@ class MonitorController {
         long openHours = courts.openCourtHours().stream()
                 .mapToLong(entry -> entry.getCourts() * Math.max(0, entry.getHours()))
                 .sum();
-        long occupied = slots.countOccupiedOn(today);
+        long occupied = slots.countOccupiedOn(today, now.getHour(), PENDING);
 
         Map<String, Object> todayStats = new LinkedHashMap<>();
         todayStats.put("bookings", counts.getTodayBookings());
@@ -159,7 +159,7 @@ class MonitorController {
         todayStats.put("processingRepairs", repairs.countByStatus(RepairTicket.Status.PROCESSING));
         todayStats.put("pendingLoans", loans.countByStatus(EquipmentLoan.Status.PENDING));
         todayStats.put("approvedLoans", loans.countByStatus(EquipmentLoan.Status.APPROVED));
-        todayStats.put("overdueLoans", loans.countByStatus(EquipmentLoan.Status.ISSUED));
+        todayStats.put("overdueLoans", loans.countByStatusAndDueDateBefore(EquipmentLoan.Status.ISSUED, today));
         todayStats.put("pendingPasswordResets", resets.countByStatus("PENDING"));
         todayStats.put("users", users.count());
         return todayStats;

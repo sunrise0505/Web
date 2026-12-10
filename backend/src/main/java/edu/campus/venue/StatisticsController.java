@@ -161,8 +161,8 @@ class StatisticsController {
 
     private ActivityStats activityStats() {
         var published = activities.publishedSummary();
-        long enrolled = enrollments.countByActiveTrue();
-        return new ActivityStats(published.getTotal(), activities.count(), published.getCapacity(), enrolled,
+        long enrolled = enrollments.countActiveInPublished();
+        return new ActivityStats(published.getTotal(), activities.countActiveActivities(), published.getCapacity(), enrolled,
                 percent(enrolled, published.getCapacity()));
     }
 

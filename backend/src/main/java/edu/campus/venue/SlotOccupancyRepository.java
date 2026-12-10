@@ -20,6 +20,13 @@ public interface SlotOccupancyRepository extends JpaRepository<SlotOccupancy, Lo
 
     List<SlotOccupancy> findByBookingIdOrderBySlotHour(Long bookingId);
 
-    @Query("select count(s) from SlotOccupancy s where s.slotDate = :date")
-    long countOccupiedOn(@Param("date") LocalDate date);
+    @Query("""
+            select count(s) from SlotOccupancy s
+            where s.slotDate = :date
+              and s.court.enabled = true and s.court.deleted = false
+              and s.court.venue.enabled = true and s.court.venue.deleted = false
+              and not (s.booking.status = :pending and s.booking.startHour <= :nowHour)
+            """)
+    long countOccupiedOn(@Param("date") LocalDate date, @Param("nowHour") int nowHour,
+                         @Param("pending") Booking.Status pending);
 }

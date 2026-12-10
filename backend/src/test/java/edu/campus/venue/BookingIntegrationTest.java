@@ -915,4 +915,106 @@ class BookingIntegrationTest {
             assertEquals(1, bookings.count());
         }
     }
+
+    @Test void mixedCaseRegistrationCanLoginWithOriginalCase() throws Exception {
+        mvc.perform(post("/auth/register").with(csrf()).contentType("application/json").content(
+                """
+                {"username":"AliceUser","displayName":"Alice","password":"Alice123!","email":"alice@sdu.edu.cn"}
+                """)).andExpect(status().isCreated());
+        mvc.perform(post("/auth/login").with(csrf())
+                        .param("username", "AliceUser").param("password", "Alice123!"))
+                .andExpect(status().isOk());
+    }
+
+    @Test void expiredTodayBookingsDoNotBlockDeletionAndMissingVenueRestoreReturns404() throws Exception {
+        LocalDate today = tomorrow.minusDays(1);
+        Court defaultCourt = courts.save(new Court(venue, Court.DEFAULT_NAME));
+        Court court = courts.save(new Court(venue, "2号场"));
+        Booking expiredPending = new Booking();
+        expiredPending.venue = venue; expiredPending.court = court;
+        expiredPending.user = users.findByUsername("student").orElseThrow();
+        expiredPending.date = today; expiredPending.startHour = 8; expiredPending.participants = 2;
+        expiredPending.status = Booking.Status.PENDING; expiredPending.purpose = "过期申请";
+        expiredPending.createdAt = today.atTime(7, 0);
+        bookings.save(expiredPending);
+
+        Booking noShow = new Booking();
+        noShow.venue = venue; noShow.court = defaultCourt;
+        noShow.user = users.findByUsername("student2").orElseThrow();
+        noShow.date = today; noShow.startHour = 7; noShow.participants = 2;
+        noShow.status = Booking.Status.APPROVED; noShow.purpose = "未签到";
+        noShow.createdAt = today.atTime(6, 0);
+        bookings.save(noShow);
+
+        mvc.perform(post("/api/admin/venues/999999/courts/" + court.id + "/restore")
+                .with(user("admin").roles("ADMIN")).with(csrf())).andExpect(status().isNotFound());
+        mvc.perform(delete("/api/admin/venues/" + venue.id + "/courts/" + court.id)
+                .with(user("admin").roles("ADMIN")).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(delete("/api/admin/venues/" + venue.id)
+                .with(user("admin").roles("ADMIN")).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get("/api/venues/" + venue.id + "/reviews").with(user("student").roles("STUDENT")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test void monitorExcludesNonOverdueLoansAndExpiredOrDisabledSlots() throws Exception {
+        LocalDate today = tomorrow.minusDays(1);
+        Court court = courts.save(new Court(venue, Court.DEFAULT_NAME));
+        Booking expired = new Booking();
+        expired.venue = venue; expired.court = court;
+        expired.user = users.findByUsername("student").orElseThrow();
+        expired.date = today; expired.startHour = 8; expired.participants = 2;
+        expired.status = Booking.Status.PENDING; expired.purpose = "过期占位";
+        expired.createdAt = today.atTime(7, 0);
+        bookings.save(expired);
+        occupancy.save(new SlotOccupancy(expired, 8));
+
+        long eqId = createEquipment("网球拍", 3);
+        long loanId = submitLoan("student", List.of(Map.of("equipmentId", eqId, "quantity", 1)));
+        processLoan(loanId, "approve", 200);
+        processLoan(loanId, "issue", 200);
+
+        mvc.perform(get("/api/admin/monitor").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.today.occupiedSlots").value(0))
+                .andExpect(jsonPath("$.today.overdueLoans").value(0));
+
+        court.enabled = false;
+        courts.save(court);
+        mvc.perform(get("/api/admin/monitor").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.today.openSlots").value(0));
+    }
+
+    @Test void activityStatisticsExcludeDeletedAndUnpublishedEnrollments() throws Exception {
+        var pub = mvc.perform(post("/api/admin/activities").with(user("admin").roles("ADMIN")).with(csrf())
+                .contentType("application/json").content(json.writeValueAsString(Map.of("venueId", venue.id,
+                        "name", "公开活动", "description", "说明", "capacity", 10, "published", true,
+                        "startsAt", "2026-10-27T16:00:00", "signupDeadline", "2026-10-27T12:00:00"))))
+                .andExpect(status().isCreated()).andReturn();
+        long pubId = json.readTree(pub.getResponse().getContentAsString()).get("id").asLong();
+        mvc.perform(post("/api/activities/" + pubId + "/enroll").with(user("student").roles("STUDENT")).with(csrf()))
+                .andExpect(status().isOk());
+
+        // 隐藏已报名的活动后，统计的已报名人数不应包含未发布活动的报名
+        mvc.perform(put("/api/admin/activities/" + pubId).with(user("admin").roles("ADMIN")).with(csrf())
+                .contentType("application/json").content(json.writeValueAsString(Map.of("venueId", venue.id,
+                        "name", "公开活动", "description", "说明", "capacity", 10, "published", false,
+                        "startsAt", "2026-10-27T16:00:00", "signupDeadline", "2026-10-27T12:00:00"))))
+                .andExpect(status().isOk());
+
+        var delAct = mvc.perform(post("/api/admin/activities").with(user("admin").roles("ADMIN")).with(csrf())
+                .contentType("application/json").content(json.writeValueAsString(Map.of("venueId", venue.id,
+                        "name", "待删活动", "description", "说明", "capacity", 10, "published", true,
+                        "startsAt", "2026-10-27T16:00:00", "signupDeadline", "2026-10-27T12:00:00"))))
+                .andExpect(status().isCreated()).andReturn();
+        long delId = json.readTree(delAct.getResponse().getContentAsString()).get("id").asLong();
+        mvc.perform(delete("/api/admin/activities/" + delId).with(user("admin").roles("ADMIN")).with(csrf()))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/statistics").param("days", "7").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activities.published").value(0))
+                .andExpect(jsonPath("$.activities.total").value(1))
+                .andExpect(jsonPath("$.activities.enrollments").value(0));
+    }
 }
