@@ -23,6 +23,7 @@ const admin = computed(() => user.value?.role === 'ADMIN')
 const data = ref<Portal>({ positions: [], totalMinutes: 0 }), venues = ref<Venue[]>([])
 const loading = ref(true), busy = ref(false), error = ref(''), rosterError = ref('')
 const formOpen = ref(false), shiftFor = ref<number>(), rosterFor = ref<number>()
+const rosterLoading = ref(false)
 const roster = ref<Roster[]>([]), minutes = reactive<Record<number, number | ''>>({})
 const positionForm = reactive({ title: '', description: '', venueId: 0 })
 const shiftForm = reactive({ startsAt: '', endsAt: '', capacity: 5 })
@@ -42,14 +43,27 @@ async function load() {
   } catch (e) { error.value = (e as Error).message }
   finally { loading.value = false }
 }
+let rosterVersion = 0
 async function viewRoster(id: number) {
+  const version = ++rosterVersion
+  rosterLoading.value = true
   rosterFor.value = id
   roster.value = []
   rosterError.value = ''
   try {
-    const result = await request<Roster[]>(`${adminPath}/shifts/${id}/roster`)
-    if (rosterFor.value === id) roster.value = result
-  } catch (e) { if (rosterFor.value === id) rosterError.value = (e as Error).message }
+    const [result, portal] = await Promise.all([
+      request<Roster[]>(`${adminPath}/shifts/${id}/roster`),
+      request<Portal>(studentPath),
+    ])
+    if (rosterFor.value === id && version === rosterVersion) {
+      roster.value = result
+      data.value = portal
+    }
+  } catch (e) {
+    if (rosterFor.value === id && version === rosterVersion) rosterError.value = (e as Error).message
+  } finally {
+    if (version === rosterVersion) rosterLoading.value = false
+  }
 }
 async function save(path: string, message: string, body?: object, method = 'POST') {
   if (busy.value) return false
@@ -135,7 +149,8 @@ onMounted(load)
             <button v-if="admin" class="button secondary" :disabled="busy" @click="rosterFor === shift.id ? rosterFor = undefined : viewRoster(shift.id)">{{ rosterFor === shift.id ? '收起名单' : '查看报名名单' }}</button>
           </div>
           <div v-if="admin && rosterFor === shift.id" class="service-inline-form">
-            <p v-if="rosterError" class="form-error" role="alert">{{ rosterError }}</p>
+            <p v-if="rosterLoading" role="status">正在读取报名名单…</p>
+            <p v-else-if="rosterError" class="form-error" role="alert">{{ rosterError }}</p>
             <p v-else-if="!roster.length">暂无报名</p>
             <ul v-else class="service-list service-entry-list">
               <li v-for="entry in roster" :key="entry.id" class="panel service-roster-entry">

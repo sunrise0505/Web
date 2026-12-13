@@ -26,12 +26,15 @@ class AccountService {
     private final UserProfileRepository profiles;
     private final PasswordEncoder encoder;
     private final PasswordResetRequestRepository resetRequests;
+    private final PasswordRecoveryCodeRepository recoveryCodes;
 
-    AccountService(UserRepository users, UserProfileRepository profiles, PasswordEncoder encoder, PasswordResetRequestRepository resetRequests) {
+    AccountService(UserRepository users, UserProfileRepository profiles, PasswordEncoder encoder,
+                   PasswordResetRequestRepository resetRequests, PasswordRecoveryCodeRepository recoveryCodes) {
         this.users = users;
         this.profiles = profiles;
         this.encoder = encoder;
         this.resetRequests = resetRequests;
+        this.recoveryCodes = recoveryCodes;
     }
 
     @Transactional
@@ -62,7 +65,9 @@ class AccountService {
         AppUser user = lockedUser(username);
         user.displayName = form.displayName().trim();
         UserProfile profile = profileForWrite(user);
-        profile.email = form.email() == null || form.email().isBlank() ? null : form.email().trim();
+        String email = form.email() == null || form.email().isBlank() ? null : form.email().trim();
+        if (!java.util.Objects.equals(profile.email, email)) recoveryCodes.deleteById(user.id);
+        profile.email = email;
         return profileView(user, profiles.save(profile));
     }
 
@@ -73,7 +78,8 @@ class AccountService {
             throw new ResponseStatusException(BAD_REQUEST, "当前密码不正确");
         }
         user.passwordHash = encodePassword(form.newPassword());
-        resetRequests.findById(user.id).filter(request -> "RESOLVED".equals(request.status)).ifPresent(resetRequests::delete);
+        resetRequests.deleteById(user.id);
+        recoveryCodes.deleteById(user.id);
         profiles.findById(user.id).ifPresent(profile -> profile.recoveryHash = null);
     }
 
@@ -130,6 +136,7 @@ class AccountService {
             throw new ResponseStatusException(BAD_REQUEST, "只能重置学生账号密码");
         }
         target.passwordHash = encodePassword("123456");
+        recoveryCodes.deleteById(target.id);
         resetRequests.findById(target.id).ifPresent(request -> {
             request.status = "RESOLVED";
             request.resolvedAt = LocalDateTime.now();

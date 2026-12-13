@@ -114,7 +114,11 @@ async function showRoster(activity: CampusActivity) {
   if (!dialog.value?.open) dialog.value?.showModal()
   try {
     const entries = await request<RosterEntry[]>(`/api/admin/activities/${activity.id}/enrollments`)
-    if (activeRoster.value === activity) roster.value = entries
+    if (activeRoster.value === activity) {
+      roster.value = entries
+      // 其他学生可能刚刚报名或取消，刷新卡片的名额与报名状态。
+      await reload()
+    }
   } catch (e) {
     if (activeRoster.value === activity) rosterError.value = (e as Error).message
   }
@@ -140,7 +144,7 @@ async function showRoster(activity: CampusActivity) {
       <label class="form-field">开始时间<input v-model="form.startsAt" type="datetime-local" required /></label>
       <label class="form-field">报名截止时间<input v-model="form.signupDeadline" type="datetime-local" required /></label>
       <label class="form-field">活动名额<input v-model.number="form.capacity" type="number" min="1" max="1000" required /></label>
-      <label class="form-field">发布状态<select v-model="form.published"><option :value="true">发布活动</option><option :value="false">隐藏活动</option></select></label>
+      <label class="form-field">发布状态<select v-model="form.published"><option :value="true">发布活动</option><option :value="false">暂停报名（学生仍可见）</option></select></label>
     </div>
     <label class="form-field">活动说明<textarea v-model.trim="form.description" required rows="3" maxlength="800" /></label>
     <div class="service-actions">

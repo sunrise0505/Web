@@ -302,6 +302,25 @@ class BookingIntegrationTest {
         mvc.perform(post("/auth/logout").session(session).with(csrf())).andExpect(status().isNoContent());
         assertTrue(session.isInvalid());
     }
+    @Test void changingPasswordEndsSessionAndClearsPendingRecovery() throws Exception {
+        bindEmail("student", "student@example.org");
+        String code = sendRecoveryCode("student");
+        mvc.perform(post("/auth/password-reset-request").with(csrf()).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("username", "student")))).andExpect(status().isNoContent());
+        var login = mvc.perform(post("/auth/login").with(csrf()).param("username", "student")
+                .param("password", "Student123!")).andExpect(status().isOk()).andReturn();
+        var session = (MockHttpSession) login.getRequest().getSession(false);
+        mvc.perform(post("/api/profile/password").session(session).with(csrf()).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("currentPassword", "Student123!", "newPassword", "Updated123!"))))
+                .andExpect(status().isNoContent());
+        assertTrue(session.isInvalid());
+        resetWithCode("student", code, "Another123!").andExpect(status().isBadRequest());
+        var next = mvc.perform(post("/auth/login").with(csrf()).param("username", "student")
+                .param("password", "Updated123!")).andExpect(status().isOk()).andReturn();
+        mvc.perform(get("/api/profile/password-reset-status").session((MockHttpSession) next.getRequest().getSession(false)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("NONE"));
+    }
+
     @Test void bookingHistoryTracksActorsAndProtectsStudentRecords() throws Exception {
         var booking = service.create("student", requestAt(18));
         service.changeStatus("admin", booking.id(), "approve");
@@ -593,6 +612,10 @@ class BookingIntegrationTest {
                 .andExpect(jsonPath("$.status").value("RESOLVED"));
         mvc.perform(get(endpoint).with(user("student").roles("STUDENT")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].status").value("RESOLVED"));
+        mvc.perform(get("/api/statistics").param("days", "7").with(user("student").roles("STUDENT")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.repairs.total").value(1))
+                .andExpect(jsonPath("$.repairs.byStatus.RESOLVED").value(1));
     }
 
     @Test void equipmentIssueIsAtomicAndReturnRestoresStockOnlyOnce() throws Exception {
@@ -619,6 +642,10 @@ class BookingIntegrationTest {
         mvc.perform(get("/api/equipment-loans").with(user("student2").roles("STUDENT")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].status").value("RETURNED"));
+        mvc.perform(get("/api/statistics").param("days", "30").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.loans.total").value(2))
+                .andExpect(jsonPath("$.loans.byStatus.RETURNED").value(2));
     }
 
     @Test void activitySeatsAreLimitedAndCancellationReleasesOne() throws Exception {
@@ -1070,12 +1097,18 @@ class BookingIntegrationTest {
         mvc.perform(post("/api/activities/" + pubId + "/enroll").with(user("student").roles("STUDENT")).with(csrf()))
                 .andExpect(status().isOk());
 
-        // 隐藏已报名的活动后，统计的已报名人数不应包含未发布活动的报名
+        // 暂停报名后，活动仍可见，但不能再报名，也不计入发布统计。
         mvc.perform(put("/api/admin/activities/" + pubId).with(user("admin").roles("ADMIN")).with(csrf())
                 .contentType("application/json").content(json.writeValueAsString(Map.of("venueId", venue.id,
                         "name", "公开活动", "description", "说明", "capacity", 10, "published", false,
                         "startsAt", "2026-10-27T16:00:00", "signupDeadline", "2026-10-27T12:00:00"))))
                 .andExpect(status().isOk());
+
+        mvc.perform(get("/api/activities").with(user("student2").roles("STUDENT")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(pubId))
+                .andExpect(jsonPath("$[0].canEnroll").value(false));
+        mvc.perform(post("/api/activities/" + pubId + "/enroll").with(user("student2").roles("STUDENT")).with(csrf()))
+                .andExpect(status().isConflict());
 
         var delAct = mvc.perform(post("/api/admin/activities").with(user("admin").roles("ADMIN")).with(csrf())
                 .contentType("application/json").content(json.writeValueAsString(Map.of("venueId", venue.id,

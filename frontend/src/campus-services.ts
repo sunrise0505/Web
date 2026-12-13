@@ -95,7 +95,7 @@ export const activityStatusLabels: Record<ActivityStatus, string> = {
   OPEN: '报名中',
   FULL: '名额已满',
   CLOSED: '报名已截止',
-  HIDDEN: '未发布',
+  HIDDEN: '已暂停报名',
 }
 
 export const serviceTimestamp = (time: string) => time.replace('T', ' ').slice(0, 16)

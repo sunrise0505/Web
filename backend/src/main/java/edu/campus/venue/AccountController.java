@@ -1,5 +1,6 @@
 package edu.campus.venue;
 
+import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import java.security.Principal;
 import java.util.LinkedHashMap;
@@ -82,9 +83,11 @@ class AccountController {
 
     @PostMapping("/api/profile/password")
     @ResponseStatus(NO_CONTENT)
-    void changePassword(Principal principal, @Valid @RequestBody AccountService.PasswordChange form) {
+    void changePassword(Principal principal, HttpSession session, @Valid @RequestBody AccountService.PasswordChange form) {
         accounts.changePassword(principal.getName(), form);
         expire(principal.getName());
+        // 立即清理当前会话，避免下一次登录获取 CSRF 令牌时才触发过期响应。
+        session.invalidate();
     }
 
     @GetMapping("/api/admin/users")

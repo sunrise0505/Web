@@ -6,7 +6,7 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "repair_ticket")
 class RepairTicket {
-    enum Status { SUBMITTED, PROCESSING, RESOLVED, CANCELLED }
+    public enum Status { SUBMITTED, PROCESSING, RESOLVED, CANCELLED }
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     Long id;

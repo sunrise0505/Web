@@ -133,8 +133,9 @@ function confirm() {
               >
                 <Ban :size="13" />取消
               </button>
-              <slot name="extra-action" :booking="b" :busy="busy !== null" />
-              <button type="button" class="subtle" @click="openHistory(b)">操作记录</button>
+              <slot name="extra-action" :booking="b" :busy="busy !== null">
+                <button type="button" class="subtle" @click="openHistory(b)">操作记录</button>
+              </slot>
             </div>
           </td>
         </tr>
