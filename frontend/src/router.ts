@@ -71,6 +71,16 @@ const router = createRouter({
           meta: { title: '校内体育活动' },
         },
         {
+          path: 'lost-found',
+          component: () => import('./views/LostFoundView.vue'),
+          meta: { title: '场馆失物招领' },
+        },
+        {
+          path: 'volunteering',
+          component: () => import('./views/VolunteeringView.vue'),
+          meta: { title: '体育志愿服务' },
+        },
+        {
           path: 'accounts',
           component: () => import('./views/AccountsView.vue'),
           meta: { title: '用户管理', admin: true },

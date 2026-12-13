@@ -58,6 +58,11 @@ class BookingIntegrationTest {
     Venue venue;
     LocalDate tomorrow = LocalDate.of(2026, 10, 27);
     @BeforeEach void setup() {
+        jdbc.update("delete from lost_claim");
+        jdbc.update("delete from lost_item");
+        jdbc.update("delete from volunteer_signup");
+        jdbc.update("delete from volunteer_shift");
+        jdbc.update("delete from volunteer_position");
         notifications.deleteAll(); reviews.deleteAll();
         jdbc.update("delete from password_recovery_code");
         jdbc.update("delete from password_reset_request");
@@ -79,6 +84,76 @@ class BookingIntegrationTest {
         venue = venues.save(new Venue("测试羽毛球场", "羽毛球", "测试体育馆", "测试场馆", 4, 8, 22, "court"));
     }
     ApiModels.BookingRequest requestAt(int hour) { return new ApiModels.BookingRequest(venue.id, tomorrow, hour, 1, 2, "双打练习"); }
+
+    @Test void lostFoundKeepsProofPrivateAndCanConfirmOnlyOneClaim() throws Exception {
+        users.save(new AppUser("student3", encoder.encode("Student123!"), "学生丙", "STUDENT"));
+        var owner = user("student").roles("STUDENT");
+        var applicant = user("student2").roles("STUDENT");
+        var other = user("student3").roles("STUDENT");
+        var result = mvc.perform(post("/api/lost-found").with(owner).with(csrf()).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("venueId", venue.id, "kind", "FOUND",
+                        "title", "运动水杯", "description", "球场入口拾获", "occurrenceDate", "2026-10-25"))))
+                .andExpect(status().isCreated()).andReturn();
+        long item = json.readTree(result.getResponse().getContentAsByteArray()).get("id").asLong();
+        String claims = "/api/lost-found/" + item + "/claims";
+        String proof = "{\"proof\":\"杯底有特别贴纸\"}";
+        var application = mvc.perform(post(claims).with(applicant).with(csrf()).contentType("application/json").content(proof))
+                .andExpect(status().isCreated()).andReturn();
+        long claim = json.readTree(application.getResponse().getContentAsByteArray()).get("id").asLong();
+        mvc.perform(get(claims).with(other)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get(claims).with(owner)).andExpect(status().isOk()).andExpect(jsonPath("$[0].proof").value("杯底有特别贴纸"));
+        mvc.perform(post(claims).with(other).with(csrf()).contentType("application/json").content("{\"proof\":\"另一条线索\"}"))
+                .andExpect(status().isCreated());
+        String decision = claims + "/" + claim + "/decision";
+        mvc.perform(post(decision).with(other).with(csrf()).contentType("application/json").content("{\"accept\":true}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(decision).with(owner).with(csrf()).contentType("application/json").content("{\"accept\":true}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(claims).with(other)).andExpect(status().isOk()).andExpect(jsonPath("$[0].state").value("REJECTED"));
+        mvc.perform(get("/api/lost-found").with(applicant)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].state").value("RETURNED")).andExpect(jsonPath("$[0].proof").doesNotExist());
+    }
+
+    @Test void volunteerShiftsEnforceCapacityConflictAndAttendanceWindow() throws Exception {
+        var admin = user("admin").roles("ADMIN");
+        var student = user("student").roles("STUDENT");
+        var friend = user("student2").roles("STUDENT");
+        var add = mvc.perform(post("/api/admin/volunteering/positions").with(admin).with(csrf()).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("venueId", venue.id, "title", "比赛检录", "description", "协助核对名单"))))
+                .andExpect(status().isCreated()).andReturn();
+        long position = json.readTree(add.getResponse().getContentAsByteArray()).asLong();
+        long first = addVolunteerShift(position, "2026-10-27T09:00", "2026-10-27T10:00");
+        long second = addVolunteerShift(position, "2026-10-27T09:30", "2026-10-27T10:30");
+        String signup = "/api/volunteering/shifts/" + first + "/signup";
+        mvc.perform(post(signup).with(student).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(post(signup).with(friend).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(post("/api/volunteering/shifts/" + second + "/signup").with(student).with(csrf()))
+                .andExpect(status().isConflict());
+        mvc.perform(delete(signup).with(student).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(post(signup).with(friend).with(csrf())).andExpect(status().isNoContent());
+        String roster = "/api/admin/volunteering/shifts/" + first + "/roster";
+        mvc.perform(get(roster).with(student)).andExpect(status().isForbidden());
+        long entry = jdbc.queryForObject("select id from volunteer_signup where shift_id=? and state='ENROLLED'", Long.class, first);
+        String attendance = roster + "/" + entry;
+        mvc.perform(post(attendance).with(admin).with(csrf()).contentType("application/json").content("{\"minutes\":45}"))
+                .andExpect(status().isConflict());
+        jdbc.update("update volunteer_shift set starts_at=?, ends_at=? where id=?", tomorrow.minusDays(1).atTime(6, 0),
+                tomorrow.minusDays(1).atTime(7, 0), first);
+        mvc.perform(post(attendance).with(admin).with(csrf()).contentType("application/json").content("{\"minutes\":61}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(attendance).with(admin).with(csrf()).contentType("application/json").content("{\"minutes\":45}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/volunteering").with(friend)).andExpect(status().isOk()).andExpect(jsonPath("$.totalMinutes").value(45));
+        mvc.perform(get("/api/volunteering").with(student)).andExpect(status().isOk()).andExpect(jsonPath("$.totalMinutes").value(0));
+    }
+
+    private long addVolunteerShift(long position, String start, String end) throws Exception {
+        var result = mvc.perform(post("/api/admin/volunteering/positions/" + position + "/shifts")
+                .with(user("admin").roles("ADMIN")).with(csrf()).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("startsAt", start, "endsAt", end, "capacity", 1))))
+                .andExpect(status().isCreated()).andReturn();
+        return json.readTree(result.getResponse().getContentAsByteArray()).asLong();
+    }
 
     @Test void courtsBookIndependentlyAndCancellationKeepsAuditHistory() throws Exception {
         var first = courts.save(new Court(venue, Court.DEFAULT_NAME));

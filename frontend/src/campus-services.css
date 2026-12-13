@@ -17,6 +17,8 @@
 .service-form-grid, .service-activity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .service-equipment-layout.with-cart { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); align-items: start; }
 .service-list { display: grid; gap: 12px; }
+.service-entry-list { list-style: none; padding: 0; margin: 12px 0 0; }
+.service-roster-entry { padding: 12px; }
 .service-card-heading { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
 .service-card-heading h2 { margin: 0 0 3px; overflow-wrap: anywhere; }
 .service-card-heading p, .service-body { color: var(--ink-2); margin: 0; overflow-wrap: anywhere; }

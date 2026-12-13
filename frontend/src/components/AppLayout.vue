@@ -29,6 +29,8 @@ const privateLinks = [
   { path: "/repairs", label: "场馆报修" },
   { path: "/equipment", label: "器材借还" },
   { path: "/activities", label: "体育活动" },
+  { path: "/lost-found", label: "失物招领" },
+  { path: "/volunteering", label: "志愿服务" },
 ];
 const links = computed(() => [
   ...(user.value ? privateLinks : []),
