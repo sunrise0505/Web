@@ -60,6 +60,14 @@
 .team-duty h2 { margin: 0 0 15px; }
 .team-duty-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .team-duty-table { min-width: 720px; }
+.team-duty-table tbody + tbody { border-top: 2px solid var(--line); }
+.team-duty-table tbody th[scope="rowgroup"] {
+  background: var(--campus-tint);
+  color: var(--ink);
+  vertical-align: middle;
+  border: 0;
+  border-right: 1px solid var(--line);
+}
 .team-duty-table caption { padding: 14px 16px; color: var(--muted); font-size: 14px; text-align: left; }
 .project-module, .team-member, .project-data, .profile-card, .statistics-panel { padding: 23px; }
 .project-module svg { color: var(--green); }

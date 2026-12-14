@@ -18,7 +18,9 @@ const busy = ref(false)
 const error = ref('')
 const editOpen = ref(false)
 const editing = ref<number>()
-const form = reactive({ name: '', description: '', venueId: 0, capacity: 20, startsAt: '', signupDeadline: '', published: true })
+const emptyForm = { name: '', description: '', venueId: 0, capacity: 20, startsAt: '', endsAt: '', signupDeadline: '', published: true }
+const form = reactive({ ...emptyForm })
+const timeError = ref('')
 const dialog = ref<HTMLDialogElement>()
 const activeRoster = ref<CampusActivity>()
 const roster = ref<RosterEntry[]>()
@@ -56,15 +58,34 @@ onMounted(async () => {
 
 function edit(activity?: CampusActivity) {
   editing.value = activity?.id
+  timeError.value = ''
   Object.assign(form, activity ? {
     name: activity.name, description: activity.description, venueId: activity.venueId,
-    capacity: activity.capacity, startsAt: activity.startsAt.slice(0, 16),
+    capacity: activity.capacity, startsAt: activity.startsAt.slice(0, 16), endsAt: activity.endsAt.slice(0, 16),
     signupDeadline: activity.signupDeadline.slice(0, 16), published: activity.published,
-  } : { name: '', description: '', venueId: 0, capacity: 20, startsAt: '', signupDeadline: '', published: true })
+  } : emptyForm)
   editOpen.value = true
 }
 
+function validateTimes() {
+  const previous = activities.value.find(item => item.id === editing.value)
+  const now = Date.now()
+  // datetime-local 不带时区，活动时间统一按北京时间解释。
+  function isPast(field: 'startsAt' | 'endsAt' | 'signupDeadline') {
+    return form[field] && form[field] !== previous?.[field].slice(0, 16)
+      && Date.parse(form[field] + '+08:00') <= now
+  }
+  if (isPast('startsAt')) return '活动开始时间须晚于当前时间'
+  if (form.startsAt && form.endsAt && form.endsAt <= form.startsAt) return '活动结束时间必须晚于开始时间'
+  if (isPast('endsAt')) return '活动结束时间须晚于当前时间'
+  if (isPast('signupDeadline')) return '报名截止时间须晚于当前时间'
+  if (form.startsAt && form.signupDeadline > form.startsAt) return '报名截止时间不能晚于活动开始时间'
+  return ''
+}
+
 async function save() {
+  timeError.value = validateTimes()
+  if (timeError.value) return
   const id = editing.value
   if (await run(() => request(id ? `/api/admin/activities/${id}` : '/api/admin/activities', {
     method: id ? 'PUT' : 'POST', body: JSON.stringify(form),
@@ -141,11 +162,13 @@ async function showRoster(activity: CampusActivity) {
           <option v-for="venue in venues" :key="venue.id" :value="venue.id">{{ venue.campus }} · {{ venue.name }}</option>
         </select>
       </label>
-      <label class="form-field">开始时间<input v-model="form.startsAt" type="datetime-local" required /></label>
-      <label class="form-field">报名截止时间<input v-model="form.signupDeadline" type="datetime-local" required /></label>
+      <label class="form-field">开始时间<input v-model="form.startsAt" type="datetime-local" required @change="timeError = validateTimes()" /></label>
+      <label class="form-field">结束时间<input v-model="form.endsAt" type="datetime-local" required @change="timeError = validateTimes()" /></label>
+      <label class="form-field">报名截止时间<input v-model="form.signupDeadline" type="datetime-local" required @change="timeError = validateTimes()" /></label>
       <label class="form-field">活动名额<input v-model.number="form.capacity" type="number" min="1" max="1000" required /></label>
-      <label class="form-field">发布状态<select v-model="form.published"><option :value="true">发布活动</option><option :value="false">暂停报名（学生仍可见）</option></select></label>
     </div>
+    <p v-if="timeError" class="form-error" role="alert">{{ timeError }}</p>
+    <label class="form-field">发布状态<select v-model="form.published"><option :value="true">发布活动</option><option :value="false">暂停报名（学生仍可见）</option></select></label>
     <label class="form-field">活动说明<textarea v-model.trim="form.description" required rows="3" maxlength="800" /></label>
     <div class="service-actions">
       <button class="button primary" type="submit" :disabled="busy || !form.venueId">保存活动</button>
@@ -173,6 +196,7 @@ async function showRoster(activity: CampusActivity) {
       <p class="service-body">{{ activity.description }}</p>
       <dl class="service-facts">
         <div><dt>开始时间</dt><dd>{{ serviceTimestamp(activity.startsAt) }}</dd></div>
+        <div><dt>结束时间</dt><dd>{{ serviceTimestamp(activity.endsAt) }}</dd></div>
         <div><dt>报名截止</dt><dd>{{ serviceTimestamp(activity.signupDeadline) }}</dd></div>
         <div><dt>已报名</dt><dd>{{ activity.enrolledCount }} / {{ activity.capacity }} 人</dd></div>
         <div><dt>发布人</dt><dd>{{ activity.organizer }}</dd></div>

@@ -108,6 +108,7 @@ public class SeedData implements CommandLineRunner {
                 activity.description = "面向在校学生的双打交流活动，请提前十分钟到场集合。";
                 activity.capacity = 24;
                 activity.startsAt = LocalDate.now(clock).plusDays(3).atTime(15, 0);
+                activity.endsAt = activity.startsAt.plusHours(2);
                 activity.signupDeadline = activity.startsAt.minusDays(1);
                 activity.published = true;
                 activities.save(activity);

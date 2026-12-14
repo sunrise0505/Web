@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS volunteer_position (
   title VARCHAR(80) NOT NULL,
   description VARCHAR(600) NOT NULL,
   FOREIGN KEY (venue_id) REFERENCES venue(id),
+  deleted BIT NOT NULL DEFAULT b'0',
   FOREIGN KEY (organizer_id) REFERENCES app_user(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -39,7 +40,9 @@ CREATE TABLE IF NOT EXISTS volunteer_shift (
   position_id BIGINT NOT NULL,
   starts_at DATETIME(6) NOT NULL,
   ends_at DATETIME(6) NOT NULL,
+  credit_minutes INT NOT NULL,
   capacity INT NOT NULL,
+  deleted BIT NOT NULL DEFAULT b'0',
   FOREIGN KEY (position_id) REFERENCES volunteer_position(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

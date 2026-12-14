@@ -5,7 +5,7 @@ import { Bell, LogOut } from "lucide-vue-next";
 import { user, logout, notify } from "../state";
 import { request } from "../api";
 import UserAvatar from "./UserAvatar.vue";
-import { refreshUnreadCount, unreadCount } from "../community";
+import { latestLostId, seenLostId, refreshUnreadCount, unreadCount } from "../community";
 
 const route = useRoute();
 const router = useRouter();
@@ -119,7 +119,7 @@ async function signout() {
         :key="link.path"
         :to="link.path"
         :aria-current="route.path === link.path || (link.path === '/project' && inProject) || (link.path === '/venues' && inVenues) ? 'page' : undefined"
-        >{{ link.label }}</RouterLink
+        ><span>{{ link.label }}<span v-if="link.path === '/lost-found' && latestLostId > seenLostId" class="lost-dot" role="status" aria-label="有新的失物信息"></span></span></RouterLink
       >
     </div>
   </nav>
@@ -143,3 +143,15 @@ async function signout() {
   </main>
   <footer class="campus-footer"><div class="campus-container">© 2026 山东大学 Web 技术课程第 11 组</div></footer>
 </template>
+
+<style scoped>
+.lost-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: #c53c39;
+  vertical-align: super;
+}
+</style>

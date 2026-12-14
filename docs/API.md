@@ -33,8 +33,8 @@
 | POST | /api/admin/venues/{id}/courts | 新增场地，参数 `{name}` |
 | PUT | /api/admin/venues/{id}/courts/{courtId} | 开放或暂停场地，参数 `{enabled}` |
 | GET | /api/bookings/{id}/events | 管理员或预约本人查看操作记录 |
-| GET | /api/notifications?page=0&unreadOnly=false | 当前账号消息分页及未读总数 |
-| GET | /api/notifications/unread-count | 当前账号未读消息数量 `{count}` |
+| GET | /api/notifications?page=0&unreadOnly=false | 当前账号消息分页及未读总数，失物消息返回 `lostItemId`，志愿报名消息返回 `volunteerShiftId` 供管理员定位班次 |
+| GET | /api/notifications/unread-count | `count` 为未读消息数，`latestLostId` 为他人发布的待处理失物最大 ID，无记录返回 0 |
 | POST | /api/notifications/{id}/read | 当前账号的单条消息设为已读，返回 204 |
 | POST | /api/notifications/read-all | 当前账号全部消息设为已读，返回 204 |
 | GET | /api/reviews/eligible-bookings | 学生本人可评价预约，最新 100 条 |
@@ -87,9 +87,33 @@
 
 接口访问指标由 `RequestMetricsFilter` 在内存中按整点小时聚合，保留最近 24 小时，不落库；进程重启后重新累计。静态资源请求不计入。
 
+## 志愿岗位和班次
+
+`POST /api/admin/volunteering/positions` 接收 `venueId`、`title`、`description` 和非空的 `shifts` 数组。岗位与所有班次一起保存，返回岗位 ID。使用 `POST /api/admin/volunteering/positions/{id}/shifts` 可继续添加单个班次。
+
+每个班次包含北京时间 `startsAt` 和 `endsAt`、招募人数 `capacity`（1 至 200 人）和可获志愿分钟数 `creditMinutes`（正整数）。开始时间须晚于当前时间，单班持续 1 分钟至 24 小时。同一岗位不能重复设置起止时间完全相同的班次。
+
+`DELETE /api/admin/volunteering/positions/{id}` 隐藏岗位及其班次，`DELETE /api/admin/volunteering/shifts/{id}` 仅隐藏单个班次。有未处理的报名时返回 409。向相应路径追加 `/restore` 后发起 POST 恢复。恢复岗位不会同时恢复独立删除的班次。
+
+`GET /api/volunteering` 默认排除已删除的招募信息。管理员传 `includeDeleted=true` 可查看删除标记，学生传 `mineOnly=true` 可查看本人报名历史（含已删除的岗位及班次）。删除不影响已确认的累计时长。
+
+`GET /api/volunteering` 返回班次总分钟数 `plannedMinutes` 和可获分钟数 `creditMinutes`。可获分钟数不超过总分钟数。班次结束后管理员可确认 0 至 `creditMinutes` 分钟，只有确认后的时长计入学生累计值。
+
+## 体育活动时间
+
+管理员新建和编辑活动时，`POST /api/admin/activities` 和 `PUT /api/admin/activities/{id}` 要求提供 `signupDeadline`、`startsAt`、`endsAt`，按北京时间填写，例如 `2026-12-20T16:00`。报名截止不能晚于开始，结束必须晚于开始。新增或变更的时间须晚于当前时间。校验失败返回 HTTP 400。
+
+学生和管理员列表均返回三个时间。到达报名截止时停止接受报名，到达开始时间显示“进行中”（`ONGOING`），到达结束时间显示“已结束”（`ENDED`）。
+
+## 器材归还与借用消息
+
+- 学生对自己已发放的借用单调用 `POST /api/equipment-loans/{id}/request-return`。状态从 `ISSUED` 变为 `RETURN_REQUESTED`，整单待确认，库存不变。重复申请返回 409。
+- 管理员清点器材后调用 `POST /api/admin/equipment-loans/{id}/return`。接受借用中和待确认归还两种状态，确认后变为 `RETURNED`，库存只恢复一次。
+- 消息列表中的器材消息包含 `loanId`。管理员收到借用申请、撤回和归还申请，学生收到审核结果、发放和归还确认。消息链接使用 `/#/equipment?loanId={id}`，学生只能查看自己的借用单。
+
 ## 消息与评价
 
-消息分页返回 `{items,totalElements,totalPages,page,unreadCount}`；每条消息包含 `id,type,title,message,bookingId,reviewId,createdAt,readAt`，未读时 `readAt` 为 null。接收者由服务器决定，客户端不能指定；只能读取或修改自己的消息，消息的关联业务也会再次校验权限。
+消息分页返回 `{items,totalElements,totalPages,page,unreadCount}`；每条消息包含 `id,type,title,message,bookingId,reviewId,loanId,createdAt,readAt`，未读时 `readAt` 为 null。接收者由服务器决定，客户端不能指定；只能读取或修改自己的消息，消息的关联业务也会再次校验权限。
 
 评价请求为 `{"rating":5,"comment":"场地整洁，使用体验很好"}`，评分必须是 1～5 的整数；评价和回复内容去除首尾空格后不可为空，长度不超过 1000 字。回复请求为 `{"reply":"感谢反馈，我们会继续维护场地"}`。
 

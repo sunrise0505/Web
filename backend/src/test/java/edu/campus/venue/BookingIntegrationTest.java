@@ -95,11 +95,22 @@ class BookingIntegrationTest {
                         "title", "运动水杯", "description", "球场入口拾获", "occurrenceDate", "2026-10-25"))))
                 .andExpect(status().isCreated()).andReturn();
         long item = json.readTree(result.getResponse().getContentAsByteArray()).get("id").asLong();
+        mvc.perform(get("/api/notifications/unread-count").with(applicant))
+                .andExpect(jsonPath("$.latestLostId").value(item));
+        mvc.perform(get("/api/notifications/unread-count").with(owner))
+                .andExpect(jsonPath("$.latestLostId").value(0));
         String claims = "/api/lost-found/" + item + "/claims";
         String proof = "{\"proof\":\"杯底有特别贴纸\"}";
         var application = mvc.perform(post(claims).with(applicant).with(csrf()).contentType("application/json").content(proof))
                 .andExpect(status().isCreated()).andReturn();
         long claim = json.readTree(application.getResponse().getContentAsByteArray()).get("id").asLong();
+        for (String recipient : List.of("student", "admin")) {
+            var message = inbox.list(recipient, 0, true).items().getFirst();
+            assertEquals("LOST_CLAIM", message.type());
+            assertEquals(item, message.lostItemId());
+            assertFalse(message.message().contains("特别贴纸"));
+        }
+        assertEquals(0, inbox.unreadCount("student3"));
         mvc.perform(get(claims).with(other)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         mvc.perform(get(claims).with(owner)).andExpect(status().isOk()).andExpect(jsonPath("$[0].proof").value("杯底有特别贴纸"));
         mvc.perform(post(claims).with(other).with(csrf()).contentType("application/json").content("{\"proof\":\"另一条线索\"}"))
@@ -110,19 +121,130 @@ class BookingIntegrationTest {
         mvc.perform(post(decision).with(owner).with(csrf()).contentType("application/json").content("{\"accept\":true}"))
                 .andExpect(status().isNoContent());
         mvc.perform(get(claims).with(other)).andExpect(status().isOk()).andExpect(jsonPath("$[0].state").value("REJECTED"));
+        assertEquals("LOST_ACCEPTED", inbox.list("student2", 0, true).items().getFirst().type());
+        assertEquals("LOST_REJECTED", inbox.list("student3", 0, true).items().getFirst().type());
+        assertEquals(0, inbox.latestLostId("student2"));
         mvc.perform(get("/api/lost-found").with(applicant)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].state").value("RETURNED")).andExpect(jsonPath("$[0].proof").doesNotExist());
+    }
+
+    private Map<String, Object> shiftForm(String start, String end, int capacity, Number credit) {
+        return Map.of("startsAt", start, "endsAt", end, "capacity", capacity, "creditMinutes", credit);
+    }
+
+    private ResultActions postPosition(List<Map<String, Object>> shifts) throws Exception {
+        return mvc.perform(post("/api/admin/volunteering/positions").with(user("admin").roles("ADMIN")).with(csrf())
+                .contentType("application/json").content(json.writeValueAsString(Map.of("venueId", venue.id,
+                        "title", "比赛检录", "description", "协助核对名单", "shifts", shifts))));
+    }
+
+    @Test void volunteerBatchPublishesDistinctCreditsAndSeats() throws Exception {
+        var early = shiftForm("2026-10-27T08:00", "2026-10-27T09:00", 2, 45);
+        var late = shiftForm("2026-10-27T09:00", "2026-10-27T10:30", 5, 90);
+        var result = postPosition(List.of(late, early)).andExpect(status().isCreated()).andReturn();
+        long position = json.readTree(result.getResponse().getContentAsByteArray()).asLong();
+        mvc.perform(get("/api/volunteering").with(user("student").roles("STUDENT")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.positions.length()").value(1))
+                .andExpect(jsonPath("$.positions[0].shifts.length()").value(2))
+                .andExpect(jsonPath("$.positions[0].shifts[0].capacity").value(2))
+                .andExpect(jsonPath("$.positions[0].shifts[0].creditMinutes").value(45))
+                .andExpect(jsonPath("$.positions[0].shifts[0].plannedMinutes").value(60))
+                .andExpect(jsonPath("$.positions[0].shifts[1].capacity").value(5))
+                .andExpect(jsonPath("$.positions[0].shifts[1].creditMinutes").value(90))
+                .andExpect(jsonPath("$.totalMinutes").value(0));
+        mvc.perform(post("/api/admin/volunteering/positions/" + position + "/shifts")
+                .with(user("admin").roles("ADMIN")).with(csrf()).contentType("application/json")
+                .content(json.writeValueAsString(early))).andExpect(status().isConflict());
+    }
+
+    @Test void invalidVolunteerBatchLeavesNoPositionOrShifts() throws Exception {
+        var first = shiftForm("2026-10-27T09:00", "2026-10-27T10:00", 1, 60);
+        postPosition(List.of()).andExpect(status().isBadRequest());
+        for (var invalid : List.of(first,
+                shiftForm("2026-10-26T07:00", "2026-10-26T09:00", 1, 30),
+                shiftForm("2026-10-27T11:00", "2026-10-27T11:00", 1, 1),
+                shiftForm("2026-10-27T11:00", "2026-10-28T11:01", 1, 30),
+                shiftForm("2026-10-27T11:00", "2026-10-27T12:00", 201, 60),
+                shiftForm("2026-10-27T11:00", "2026-10-27T12:00", 1, 61),
+                shiftForm("2026-10-27T11:00", "2026-10-27T12:00", 1, 0),
+                shiftForm("2026-10-27T11:00", "2026-10-27T12:00", 1, 1.5))) {
+            postPosition(List.of(first, invalid)).andExpect(status().isBadRequest());
+        }
+        assertEquals(0, jdbc.queryForObject("select count(*) from volunteer_position", Integer.class));
+        assertEquals(0, jdbc.queryForObject("select count(*) from volunteer_shift", Integer.class));
+    }
+
+    @Test void volunteerSignupNotifiesAdminsOncePerSuccessfulEnrollment() throws Exception {
+        users.save(new AppUser("admin2", encoder.encode("Admin123!"), "管理员乙", "ADMIN"));
+        postPosition(List.of(shiftForm("2026-10-27T08:00", "2026-10-27T09:00", 1, 45)))
+                .andExpect(status().isCreated());
+        long shift = jdbc.queryForObject("select id from volunteer_shift", Long.class);
+        String signup = "/api/volunteering/shifts/" + shift + "/signup";
+        var student = user("student").roles("STUDENT");
+        mvc.perform(post(signup).with(student).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(post(signup).with(student).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(post(signup).with(user("student2").roles("STUDENT")).with(csrf())).andExpect(status().isConflict());
+        for (String admin : List.of("admin", "admin2")) {
+            assertEquals(1, inbox.unreadCount(admin));
+            var notice = inbox.list(admin, 0, true).items().getFirst();
+            assertEquals("VOLUNTEER_SIGNUP", notice.type());
+            assertEquals(shift, notice.volunteerShiftId());
+            assertTrue(notice.message().contains("学生甲"));
+            assertTrue(notice.message().contains("比赛检录"));
+            assertTrue(notice.message().contains("10月27日 08:00—09:00"));
+        }
+        assertEquals(0, inbox.unreadCount("student"));
+        assertEquals(0, inbox.unreadCount("student2"));
+        mvc.perform(delete(signup).with(student).with(csrf())).andExpect(status().isNoContent());
+        assertEquals(1, inbox.unreadCount("admin"));
+        mvc.perform(post(signup).with(student).with(csrf())).andExpect(status().isNoContent());
+        assertEquals(2, inbox.unreadCount("admin"));
+    }
+
+    @Test void volunteerDeletionProtectsActiveSignupsAndKeepsSeparateRestores() throws Exception {
+        var admin = user("admin").roles("ADMIN");
+        var student = user("student").roles("STUDENT");
+        var response = postPosition(List.of(shiftForm("2026-10-27T08:00", "2026-10-27T09:00", 2, 45)))
+                .andExpect(status().isCreated()).andReturn();
+        long id = json.readTree(response.getResponse().getContentAsByteArray()).asLong();
+        long shift = jdbc.queryForObject("select id from volunteer_shift where position_id=?", Long.class, id);
+        String posPath = "/api/admin/volunteering/positions/" + id;
+        String shiftPath = "/api/admin/volunteering/shifts/" + shift;
+        String signup = "/api/volunteering/shifts/" + shift + "/signup";
+        String portal = "/api/volunteering";
+        mvc.perform(delete(posPath).with(student).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(delete(shiftPath).with(student).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(post(signup).with(student).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(delete(posPath).with(admin).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(delete(shiftPath).with(admin).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(delete(signup).with(student).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(delete(shiftPath).with(admin).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(post(signup).with(student).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(get(portal).param("includeDeleted","true").with(student))
+                .andExpect(jsonPath("$.positions.length()").value(0));
+        mvc.perform(delete(posPath).with(admin).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(get(portal).with(admin)).andExpect(jsonPath("$.positions.length()").value(0));
+        mvc.perform(get(portal).param("includeDeleted","true").with(admin))
+                .andExpect(jsonPath("$.positions[0].deleted").value(true))
+                .andExpect(jsonPath("$.positions[0].shifts[0].deleted").value(true));
+        mvc.perform(post(shiftPath + "/restore").with(admin).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(post(posPath + "/restore").with(admin).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(post(signup).with(student).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(post(shiftPath + "/restore").with(admin).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(delete(posPath).with(admin).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(post(signup).with(student).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(post(posPath + "/restore").with(admin).with(csrf())).andExpect(status().isNoContent());
+        mvc.perform(post(signup).with(student).with(csrf())).andExpect(status().isNoContent());
     }
 
     @Test void volunteerShiftsEnforceCapacityConflictAndAttendanceWindow() throws Exception {
         var admin = user("admin").roles("ADMIN");
         var student = user("student").roles("STUDENT");
         var friend = user("student2").roles("STUDENT");
-        var add = mvc.perform(post("/api/admin/volunteering/positions").with(admin).with(csrf()).contentType("application/json")
-                .content(json.writeValueAsString(Map.of("venueId", venue.id, "title", "比赛检录", "description", "协助核对名单"))))
+        var add = postPosition(List.of(shiftForm("2026-10-27T09:00", "2026-10-27T10:00", 1, 45)))
                 .andExpect(status().isCreated()).andReturn();
         long position = json.readTree(add.getResponse().getContentAsByteArray()).asLong();
-        long first = addVolunteerShift(position, "2026-10-27T09:00", "2026-10-27T10:00");
+        long first = jdbc.queryForObject("select id from volunteer_shift where position_id=?", Long.class, position);
         long second = addVolunteerShift(position, "2026-10-27T09:30", "2026-10-27T10:30");
         String signup = "/api/volunteering/shifts/" + first + "/signup";
         mvc.perform(post(signup).with(student).with(csrf())).andExpect(status().isNoContent());
@@ -139,18 +261,26 @@ class BookingIntegrationTest {
                 .andExpect(status().isConflict());
         jdbc.update("update volunteer_shift set starts_at=?, ends_at=? where id=?", tomorrow.minusDays(1).atTime(6, 0),
                 tomorrow.minusDays(1).atTime(7, 0), first);
-        mvc.perform(post(attendance).with(admin).with(csrf()).contentType("application/json").content("{\"minutes\":61}"))
+        mvc.perform(post(attendance).with(admin).with(csrf()).contentType("application/json").content("{\"minutes\":46}"))
                 .andExpect(status().isBadRequest());
         mvc.perform(post(attendance).with(admin).with(csrf()).contentType("application/json").content("{\"minutes\":45}"))
                 .andExpect(status().isNoContent());
         mvc.perform(get("/api/volunteering").with(friend)).andExpect(status().isOk()).andExpect(jsonPath("$.totalMinutes").value(45));
         mvc.perform(get("/api/volunteering").with(student)).andExpect(status().isOk()).andExpect(jsonPath("$.totalMinutes").value(0));
+        mvc.perform(delete("/api/admin/volunteering/positions/" + position).with(admin).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/volunteering").with(friend)).andExpect(jsonPath("$.totalMinutes").value(45))
+                .andExpect(jsonPath("$.positions.length()").value(0));
+        mvc.perform(get("/api/volunteering").param("mineOnly", "true").with(friend))
+                .andExpect(jsonPath("$.positions[0].shifts.length()").value(1))
+                .andExpect(jsonPath("$.positions[0].shifts[0].myMinutes").value(45))
+                .andExpect(jsonPath("$.positions[0].shifts[0].canEnroll").value(false));
     }
 
     private long addVolunteerShift(long position, String start, String end) throws Exception {
         var result = mvc.perform(post("/api/admin/volunteering/positions/" + position + "/shifts")
                 .with(user("admin").roles("ADMIN")).with(csrf()).contentType("application/json")
-                .content(json.writeValueAsString(Map.of("startsAt", start, "endsAt", end, "capacity", 1))))
+                .content(json.writeValueAsString(Map.of("startsAt", start, "endsAt", end, "capacity", 1, "creditMinutes", 60))))
                 .andExpect(status().isCreated()).andReturn();
         return json.readTree(result.getResponse().getContentAsByteArray()).asLong();
     }
@@ -618,6 +748,55 @@ class BookingIntegrationTest {
                 .andExpect(jsonPath("$.repairs.byStatus.RESOLVED").value(1));
     }
 
+    @Test void studentRequestsReturnAndAdminChecksInStockOnce() throws Exception {
+        long item = createEquipment("羽毛球拍", 4);
+        long id = submitLoan("student", List.of(Map.of("equipmentId", item, "quantity", 2)));
+        String path = "/api/equipment-loans/" + id + "/request-return";
+        var borrower = user("student").roles("STUDENT");
+        var other = user("student2").roles("STUDENT");
+        var admin = user("admin").roles("ADMIN");
+        assertEquals("LOAN_PENDING", inbox.list("admin", 0, false).items().getFirst().type());
+        processLoan(id, "approve", 200);
+        mvc.perform(post(path).with(borrower).with(csrf())).andExpect(status().isConflict());
+        processLoan(id, "issue", 200);
+        mvc.perform(post(path).with(other).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(post(path).with(admin).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(post(path).with(borrower).with(csrf())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RETURN_REQUESTED"));
+        mvc.perform(post(path).with(borrower).with(csrf())).andExpect(status().isConflict());
+        mvc.perform(post("/api/admin/equipment-loans/" + id + "/return").with(borrower).with(csrf()))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete("/api/admin/equipment/" + item).with(admin).with(csrf())).andExpect(status().isConflict());
+        assertEquals(2, equipment.findById(item).orElseThrow().available);
+        mvc.perform(get("/api/notifications").with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.unreadCount").value(2))
+                .andExpect(jsonPath("$.items[0].type").value("LOAN_RETURN_REQUESTED"))
+                .andExpect(jsonPath("$.items[0].loanId").value(id));
+        mvc.perform(get("/api/statistics").with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.loans.byStatus.RETURN_REQUESTED").value(1));
+        processLoan(id, "return", 200);
+        processLoan(id, "return", 409);
+        assertEquals(4, equipment.findById(item).orElseThrow().available);
+        var messages = inbox.list("student", 0, true).items();
+        assertEquals(List.of("LOAN_RETURNED", "LOAN_ISSUED", "LOAN_APPROVED"),
+                messages.stream().map(NotificationService.NotificationView::type).toList());
+        assertTrue(messages.stream().allMatch(n -> n.loanId() == id && n.message().contains("羽毛球拍 × 2")));
+        assertEquals(0, inbox.unreadCount("student2"));
+    }
+
+    @Test void rejectedAndWithdrawnLoansNotifyTheOtherParty() throws Exception {
+        long item = createEquipment("篮球", 1);
+        long first = submitLoan("student", List.of(Map.of("equipmentId", item, "quantity", 1)));
+        processLoan(first, "reject", 200);
+        assertEquals("LOAN_REJECTED", inbox.list("student", 0, true).items().getFirst().type());
+        long second = submitLoan("student2", List.of(Map.of("equipmentId", item, "quantity", 1)));
+        mvc.perform(post("/api/equipment-loans/" + second + "/cancel").with(user("student2").roles("STUDENT")).with(csrf()))
+                .andExpect(status().isOk());
+        var latest = inbox.list("admin", 0, true).items().getFirst();
+        assertEquals("LOAN_CANCELLED", latest.type());
+        assertEquals(second, latest.loanId());
+    }
+
     @Test void equipmentIssueIsAtomicAndReturnRestoresStockOnlyOnce() throws Exception {
         long rackets = createEquipment("球拍", 4);
         long shuttles = createEquipment("羽毛球", 2);
@@ -648,11 +827,58 @@ class BookingIntegrationTest {
                 .andExpect(jsonPath("$.loans.byStatus.RETURNED").value(2));
     }
 
+    private ResultActions saveActivity(Long id, String deadline, String start, String end) throws Exception {
+        var form = new HashMap<String, Object>(Map.of("venueId", venue.id, "name", "跨日活动",
+                "description", "活动时间校验", "capacity", 8, "published", true,
+                "startsAt", start, "signupDeadline", deadline));
+        if (end != null) form.put("endsAt", end);
+        var path = "/api/admin/activities";
+        return mvc.perform((id == null ? post(path) : put(path + "/" + id))
+                .with(user("admin").roles("ADMIN")).with(csrf())
+                .contentType("application/json").content(json.writeValueAsString(form)));
+    }
+
+    @Test void activityTimeValidationCoversCreateUpdateAndOvernight() throws Exception {
+        String deadline = "2026-10-27T12:00", start = "2026-10-27T19:00", end = "2026-10-28T00:30";
+        saveActivity(null, deadline, start, null).andExpect(status().isBadRequest());
+        saveActivity(null, deadline, start, start).andExpect(status().isBadRequest());
+        saveActivity(null, deadline, start, deadline).andExpect(status().isBadRequest());
+        saveActivity(null, end, start, end).andExpect(status().isBadRequest());
+        saveActivity(null, "2026-10-26T08:00", start, end).andExpect(status().isBadRequest());
+        saveActivity(null, "2026-10-25T08:00", "2026-10-26T08:00", end).andExpect(status().isBadRequest());
+        var result = saveActivity(null, start, start, end).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.endsAt").value(end + ":00")).andReturn();
+        long id = json.readTree(result.getResponse().getContentAsByteArray()).get("id").asLong();
+        saveActivity(id, deadline, start, start).andExpect(status().isBadRequest());
+        saveActivity(id, end, start, end).andExpect(status().isBadRequest());
+        saveActivity(id, deadline, start, "2026-10-28T01:00").andExpect(status().isOk());
+        mvc.perform(get("/api/activities").with(user("student").roles("STUDENT")))
+                .andExpect(jsonPath("$[0].endsAt").value("2026-10-28T01:00:00"));
+    }
+
+    @Test void activityTransitionsAtDeadlineStartAndEnd() throws Exception {
+        var a = new CampusActivity();
+        a.venue = venue;
+        a.organizer = users.findByUsername("admin").orElseThrow();
+        a.capacity = 10;
+        a.published = true;
+        a.startsAt = tomorrow.atTime(16, 0);
+        a.endsAt = a.startsAt.plusHours(2);
+        a.signupDeadline = a.startsAt.minusMinutes(30);
+        var closed = ActivityController.ActivityView.from(a, 0, null, a.signupDeadline);
+        assertEquals("CLOSED", closed.status());
+        assertFalse(closed.canEnroll());
+        assertEquals("ONGOING", ActivityController.ActivityView.from(a, 0, null, a.startsAt).status());
+        var ended = ActivityController.ActivityView.from(a, 0, null, a.endsAt);
+        assertEquals("ENDED", ended.status());
+        assertFalse(ended.canEnroll());
+    }
+
     @Test void activitySeatsAreLimitedAndCancellationReleasesOne() throws Exception {
         var created = mvc.perform(post("/api/admin/activities").with(user("admin").roles("ADMIN")).with(csrf())
                 .contentType("application/json").content(json.writeValueAsString(Map.of("venueId", venue.id,
                         "name", "交流赛", "description", "学生双打交流赛", "capacity", 1, "published", true,
-                        "startsAt", "2026-10-27T16:00:00", "signupDeadline", "2026-10-27T12:00:00"))))
+                        "startsAt", "2026-10-27T16:00:00", "endsAt", "2026-10-27T18:00:00", "signupDeadline", "2026-10-27T12:00:00"))))
                 .andExpect(status().isCreated()).andReturn();
         long activity = json.readTree(created.getResponse().getContentAsString()).get("id").asLong();
         String endpoint = "/api/activities/" + activity + "/enroll";
@@ -716,7 +942,7 @@ class BookingIntegrationTest {
         var created = mvc.perform(post("/api/admin/activities").with(user("admin").roles("ADMIN")).with(csrf())
                 .contentType("application/json").content(json.writeValueAsString(Map.of("venueId", venue.id,
                         "name", "交流赛", "description", "学生双打交流赛", "capacity", 2, "published", true,
-                        "startsAt", "2026-10-27T16:00:00", "signupDeadline", "2026-10-27T12:00:00"))))
+                        "startsAt", "2026-10-27T16:00:00", "endsAt", "2026-10-27T18:00:00", "signupDeadline", "2026-10-27T12:00:00"))))
                 .andExpect(status().isCreated()).andReturn();
         long id = json.readTree(created.getResponse().getContentAsString()).get("id").asLong();
         String path = "/api/admin/activities/" + id, enroll = "/api/activities/" + id + "/enroll";
@@ -1091,7 +1317,7 @@ class BookingIntegrationTest {
         var pub = mvc.perform(post("/api/admin/activities").with(user("admin").roles("ADMIN")).with(csrf())
                 .contentType("application/json").content(json.writeValueAsString(Map.of("venueId", venue.id,
                         "name", "公开活动", "description", "说明", "capacity", 10, "published", true,
-                        "startsAt", "2026-10-27T16:00:00", "signupDeadline", "2026-10-27T12:00:00"))))
+                        "startsAt", "2026-10-27T16:00:00", "endsAt", "2026-10-27T18:00:00", "signupDeadline", "2026-10-27T12:00:00"))))
                 .andExpect(status().isCreated()).andReturn();
         long pubId = json.readTree(pub.getResponse().getContentAsString()).get("id").asLong();
         mvc.perform(post("/api/activities/" + pubId + "/enroll").with(user("student").roles("STUDENT")).with(csrf()))
@@ -1101,7 +1327,7 @@ class BookingIntegrationTest {
         mvc.perform(put("/api/admin/activities/" + pubId).with(user("admin").roles("ADMIN")).with(csrf())
                 .contentType("application/json").content(json.writeValueAsString(Map.of("venueId", venue.id,
                         "name", "公开活动", "description", "说明", "capacity", 10, "published", false,
-                        "startsAt", "2026-10-27T16:00:00", "signupDeadline", "2026-10-27T12:00:00"))))
+                        "startsAt", "2026-10-27T16:00:00", "endsAt", "2026-10-27T18:00:00", "signupDeadline", "2026-10-27T12:00:00"))))
                 .andExpect(status().isOk());
 
         mvc.perform(get("/api/activities").with(user("student2").roles("STUDENT")))
@@ -1113,7 +1339,7 @@ class BookingIntegrationTest {
         var delAct = mvc.perform(post("/api/admin/activities").with(user("admin").roles("ADMIN")).with(csrf())
                 .contentType("application/json").content(json.writeValueAsString(Map.of("venueId", venue.id,
                         "name", "待删活动", "description", "说明", "capacity", 10, "published", true,
-                        "startsAt", "2026-10-27T16:00:00", "signupDeadline", "2026-10-27T12:00:00"))))
+                        "startsAt", "2026-10-27T16:00:00", "endsAt", "2026-10-27T18:00:00", "signupDeadline", "2026-10-27T12:00:00"))))
                 .andExpect(status().isCreated()).andReturn();
         long delId = json.readTree(delAct.getResponse().getContentAsString()).get("id").asLong();
         mvc.perform(delete("/api/admin/activities/" + delId).with(user("admin").roles("ADMIN")).with(csrf()))

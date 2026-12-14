@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS campus_activity (
   description VARCHAR(800) NOT NULL,
   capacity INT NOT NULL,
   starts_at DATETIME(6) NOT NULL,
+  ends_at DATETIME(6) NOT NULL,
   signup_deadline DATETIME(6) NOT NULL,
   published BIT NOT NULL,
   deleted BIT NOT NULL DEFAULT b'0',

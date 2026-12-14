@@ -19,7 +19,8 @@ public class NotificationController {
 
     @GetMapping("/unread-count")
     Map<String, Long> unreadCount(Principal principal) {
-        return Map.of("count", notifications.unreadCount(principal.getName()));
+        return Map.of("count", notifications.unreadCount(principal.getName()),
+                "latestLostId", notifications.latestLostId(principal.getName()));
     }
 
     @PostMapping("/{id}/read") @ResponseStatus(HttpStatus.NO_CONTENT)

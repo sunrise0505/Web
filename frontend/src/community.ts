@@ -15,6 +15,9 @@ export interface Notification {
   message: string
   bookingId: number | null
   reviewId: number | null
+  loanId: number | null
+  lostItemId: number | null
+  volunteerShiftId: number | null
   createdAt: string
   readAt: string | null
 }
@@ -32,13 +35,27 @@ export interface Review {
 }
 
 export const unreadCount = ref(0)
+export const latestLostId = ref(0)
+export const seenLostId = ref(0)
+function seenKey(id: number) { return `lost-found:seen:${id}` }
+export function markLostSeen(id: number) {
+  const account = user.value?.id
+  if (!account || id <= seenLostId.value) return
+  seenLostId.value = id
+  try { localStorage.setItem(seenKey(account), String(id)) } catch { /* 当前标签页仍可使用 */ }
+}
 export const notificationCountError = ref(false)
 let countVersion = 0
-watch(() => user.value?.id, () => {
+watch(() => user.value?.id, id => {
+  latestLostId.value = 0
+  seenLostId.value = 0
+  if (id) {
+    try { seenLostId.value = positiveId(localStorage.getItem(seenKey(id))) ?? 0 } catch { /* 存储不可用 */ }
+  }
   countVersion++
   unreadCount.value = 0
   notificationCountError.value = false
-}, { flush: 'sync' })
+}, { flush: 'sync', immediate: true })
 
 export function setUnreadCount(count: number) {
   countVersion++
@@ -51,9 +68,10 @@ export async function refreshUnreadCount() {
   if (accountId === undefined) return
   const version = ++countVersion
   try {
-    const result = await request<{ count: number }>('/api/notifications/unread-count')
+    const result = await request<{ count: number; latestLostId: number }>('/api/notifications/unread-count')
     if (version === countVersion && accountId === user.value?.id) {
       unreadCount.value = result.count
+      latestLostId.value = result.latestLostId ?? 0
       notificationCountError.value = false
     }
   } catch {

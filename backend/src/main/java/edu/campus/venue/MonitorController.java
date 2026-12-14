@@ -159,7 +159,8 @@ class MonitorController {
         todayStats.put("processingRepairs", repairs.countByStatus(RepairTicket.Status.PROCESSING));
         todayStats.put("pendingLoans", loans.countByStatus(EquipmentLoan.Status.PENDING));
         todayStats.put("approvedLoans", loans.countByStatus(EquipmentLoan.Status.APPROVED));
-        todayStats.put("overdueLoans", loans.countByStatusAndDueDateBefore(EquipmentLoan.Status.ISSUED, today));
+        todayStats.put("overdueLoans", loans.countByStatusInAndDueDateBefore(
+                java.util.List.of(EquipmentLoan.Status.ISSUED, EquipmentLoan.Status.RETURN_REQUESTED), today));
         todayStats.put("pendingPasswordResets", resets.countByStatus("PENDING"));
         todayStats.put("users", users.count());
         return todayStats;

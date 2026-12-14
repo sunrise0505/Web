@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { latestLostId, markLostSeen, positiveId, seenLostId } from '../community'
 import { Plus, Search } from 'lucide-vue-next'
 import { request } from '../api'
 import { notify, user } from '../state'
@@ -17,6 +19,9 @@ interface Item {
 }
 interface Claim { id: number; studentName: string; proof: string; state: keyof typeof claimStates; createdAt: string }
 const path = '/api/lost-found'
+const route = useRoute(), router = useRouter()
+const linkedId = computed(() => positiveId(route.query.itemId))
+const newItems = ref(new Set<number>())
 const venues = ref<Venue[]>([]), items = ref<Item[]>([]), claims = ref<Claim[]>([])
 const loading = ref(true), busy = ref(false), error = ref(''), detailsError = ref('')
 const loadingDetails = ref(false)
@@ -27,7 +32,9 @@ const form = reactive({ venueId: 0, kind: 'FOUND', title: '', description: '', o
 const campusNames = computed(() => [...new Set([...venues.value, ...items.value].map(v => v.campus))])
 const filterVenues = computed(() => [...new Map(items.value.filter(item => !campus.value || item.campus === campus.value)
   .map(item => [item.venueId, item.venueName])).entries()])
-const filtered = computed(() => items.value.filter(item =>
+const filtered = computed(() => linkedId.value
+  ? items.value.filter(item => item.id === linkedId.value)
+  : items.value.filter(item =>
   (!campus.value || item.campus === campus.value) && (!venueFilter.value || item.venueId === venueFilter.value) &&
   (!kind.value || item.kind === kind.value) && (!mine.value || item.mine) &&
   `${item.title} ${item.description} ${item.venueName}`.toLowerCase().includes(keyword.value.trim().toLowerCase())))
@@ -39,6 +46,11 @@ async function load() {
     const [entries, directory] = await Promise.all([request<Item[]>(path), request<Venue[]>('/api/venues')])
     items.value = entries
     venues.value = directory
+    if (!linkedId.value) {
+      const fresh = entries.filter(item => !item.mine && item.state === 'OPEN' && item.id > seenLostId.value)
+      newItems.value = new Set(fresh.map(item => item.id))
+      markLostSeen(fresh.reduce((max, item) => Math.max(max, item.id), 0))
+    }
   } catch (e) { error.value = (e as Error).message }
   finally { loading.value = false }
 }
@@ -77,13 +89,26 @@ async function publish() {
     formOpen.value = false
   }
 }
-onMounted(load)
+async function showLatest() {
+  if (linkedId.value) await router.replace({ path: '/lost-found' })
+  campus.value = kind.value = keyword.value = ''
+  venueFilter.value = 0
+  mine.value = false
+  selected.value = undefined
+  await load()
+}
+onMounted(async () => {
+  await load()
+  const id = linkedId.value
+  if (id && items.value.some(item => item.id === id)) await details(id)
+})
 </script>
 
 <template>
   <div class="page-heading">
     <h1>场馆失物招领</h1>
-    <button v-if="user?.role === 'STUDENT'" class="button primary" @click="formOpen = !formOpen">
+    <button v-if="linkedId" class="button secondary" :disabled="busy" @click="showLatest">查看全部失物</button>
+    <button v-else-if="user?.role === 'STUDENT'" class="button primary" @click="formOpen = !formOpen">
       <Plus :size="17" />{{ formOpen ? '关闭表单' : '发布失物信息' }}
     </button>
   </div>
@@ -101,7 +126,8 @@ onMounted(load)
     <label class="form-field">公开说明<textarea v-model.trim="form.description" required maxlength="600" rows="3" placeholder="写明发现或遗失的大概位置，保留可核验的细节" /></label>
     <button class="button primary" :disabled="busy || !form.venueId">确认发布</button>
   </form>
-  <div class="service-filters">
+  <button v-if="!loading && latestLostId > seenLostId" type="button" class="button secondary lost-refresh" :disabled="busy" @click="showLatest">有新的失物信息，点击查看</button>
+  <div v-if="!linkedId" class="service-filters">
     <label class="form-field">搜索物品<input v-model="keyword" type="search" /></label>
     <label class="form-field">校区<select v-model="campus" @change="venueFilter = 0"><option value="">全部校区</option><option v-for="name in campusNames" :key="name">{{ name }}</option></select></label>
     <label class="form-field">场馆<select v-model="venueFilter"><option :value="0">全部场馆</option><option v-for="[id, name] in filterVenues" :key="id" :value="id">{{ name }}</option></select></label>
@@ -114,7 +140,7 @@ onMounted(load)
   <div v-else class="service-list">
     <article v-for="item in filtered" :key="item.id" class="panel service-card">
       <header class="service-card-heading">
-        <div><h2>{{ item.title }}</h2><p>{{ kinds[item.kind] }} · {{ item.campus }} · {{ item.venueName }} · {{ item.occurrenceDate }}</p></div>
+        <div><h2>{{ item.title }} <span v-if="newItems.has(item.id)" class="service-tag" data-state="OPEN">新发布</span></h2><p>{{ kinds[item.kind] }} · {{ item.campus }} · {{ item.venueName }} · {{ item.occurrenceDate }}</p></div>
         <span class="service-tag" :data-state="item.state">{{ states[item.state] }}</span>
       </header>
       <p class="service-body">{{ item.description }}</p>
@@ -149,3 +175,7 @@ onMounted(load)
     </article>
   </div>
 </template>
+
+<style scoped>
+.lost-refresh { margin-bottom: 14px; }
+</style>

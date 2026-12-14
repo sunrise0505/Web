@@ -21,6 +21,7 @@ class CampusActivity {
     @Column(nullable = false, length = 800) String description;
     @Column(nullable = false) int capacity;
     @Column(nullable = false) LocalDateTime startsAt;
+    @Column(nullable = false) LocalDateTime endsAt;
     @Column(nullable = false) LocalDateTime signupDeadline;
     @Column(nullable = false) boolean published;
 

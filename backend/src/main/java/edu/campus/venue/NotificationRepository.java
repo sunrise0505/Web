@@ -10,6 +10,9 @@ public interface NotificationRepository extends JpaRepository<UserNotification, 
     Page<UserNotification> findByRecipientId(Long recipientId, Pageable pageable);
     Page<UserNotification> findByRecipientIdAndReadAtIsNull(Long recipientId, Pageable pageable);
     long countByRecipientIdAndReadAtIsNull(Long recipientId);
+    @Query("select coalesce(max(i.id), 0) from LostItem i where i.publisher.id <> :userId and i.state = :state")
+    long latestLostId(@Param("userId") Long userId, @Param("state") LostItem.State state);
+
     boolean existsByIdAndRecipientId(Long id, Long recipientId);
     boolean existsByRecipientIdAndEventKey(Long recipientId, String eventKey);
 

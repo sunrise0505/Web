@@ -7,7 +7,7 @@ spring:
   sql:
     init:
       mode: always
-      schema-locations: classpath:db/demo-booking-history.sql
+      schema-locations: classpath:db/demo-booking-history.sql,classpath:db/demo-activity-end.sql,classpath:db/demo-volunteer-credit.sql
   jpa:
     hibernate:
       ddl-auto: update

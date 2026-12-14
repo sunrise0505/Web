@@ -33,6 +33,7 @@ export const loanStatusColors: Record<string, string> = {
   APPROVED: '#5b7fa6',
   REJECTED: '#b3546a',
   ISSUED: '#4a9d7c',
+  RETURN_REQUESTED: '#b96a34',
   RETURNED: '#16724e',
   CANCELLED: '#c7cdc4',
 }

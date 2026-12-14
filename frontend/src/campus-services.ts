@@ -15,7 +15,7 @@ export interface RepairTicket {
   updatedAt: string
 }
 
-export type LoanStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'ISSUED' | 'RETURNED' | 'CANCELLED'
+export type LoanStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'ISSUED' | 'RETURN_REQUESTED' | 'RETURNED' | 'CANCELLED'
 
 export interface EquipmentItem {
   id: number
@@ -45,7 +45,7 @@ export interface Loan {
   items: { id: number; name: string; quantity: number }[]
 }
 
-export type ActivityStatus = 'OPEN' | 'FULL' | 'CLOSED' | 'HIDDEN'
+export type ActivityStatus = 'OPEN' | 'FULL' | 'CLOSED' | 'HIDDEN' | 'ONGOING' | 'ENDED'
 
 export interface CampusActivity {
   id: number
@@ -58,6 +58,7 @@ export interface CampusActivity {
   capacity: number
   enrolledCount: number
   startsAt: string
+  endsAt: string
   signupDeadline: string
   published: boolean
   deleted: boolean
@@ -87,6 +88,7 @@ export const loanStatusLabels: Record<LoanStatus, string> = {
   APPROVED: '待发放',
   REJECTED: '未通过',
   ISSUED: '借用中',
+  RETURN_REQUESTED: '待确认归还',
   RETURNED: '已归还',
   CANCELLED: '已撤回',
 }
@@ -95,6 +97,8 @@ export const activityStatusLabels: Record<ActivityStatus, string> = {
   OPEN: '报名中',
   FULL: '名额已满',
   CLOSED: '报名已截止',
+  ONGOING: '进行中',
+  ENDED: '已结束',
   HIDDEN: '已暂停报名',
 }
 

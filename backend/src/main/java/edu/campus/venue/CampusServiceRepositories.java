@@ -71,7 +71,7 @@ interface EquipmentLoanRepository extends JpaRepository<EquipmentLoan, Long> {
 
     long countByStatus(EquipmentLoan.Status status);
 
-    long countByStatusAndDueDateBefore(EquipmentLoan.Status status, LocalDate date);
+    long countByStatusInAndDueDateBefore(List<EquipmentLoan.Status> statuses, LocalDate date);
     @Query("select count(i) > 0 from EquipmentLoanItem i where i.equipment.id = :id and i.loan.status in :statuses")
     boolean hasActiveForItem(@Param("id") Long id, @Param("statuses") java.util.Collection<EquipmentLoan.Status> statuses);
 

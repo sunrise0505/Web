@@ -48,7 +48,7 @@ async function loadServices() {
     {
       label: "器材借还", path: "/equipment",
       detail: loans.status === "fulfilled"
-        ? `${isAdmin ? "待审核或发放" : "进行中"} ${loans.value.filter(item => isAdmin ? ["PENDING", "APPROVED"].includes(item.status) : ["PENDING", "APPROVED", "ISSUED"].includes(item.status)).length} 条`
+        ? `${isAdmin ? "待处理" : "进行中"} ${loans.value.filter(item => isAdmin ? ["PENDING", "APPROVED", "RETURN_REQUESTED"].includes(item.status) : ["PENDING", "APPROVED", "ISSUED", "RETURN_REQUESTED"].includes(item.status)).length} 条`
         : "数据加载失败，点击查看",
     },
     {

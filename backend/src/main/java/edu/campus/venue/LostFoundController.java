@@ -19,12 +19,14 @@ class LostFoundController {
     private final BookingService accounts;
     private final VenueRepository venues;
     private final Clock clock;
+    private final NotificationService notifications;
 
-    LostFoundController(EntityManager db, BookingService accounts, VenueRepository venues, Clock clock) {
+    LostFoundController(EntityManager db, BookingService accounts, VenueRepository venues, Clock clock, NotificationService notifications) {
         this.db = db;
         this.accounts = accounts;
         this.venues = venues;
         this.clock = clock;
+        this.notifications = notifications;
     }
 
     record ItemForm(@NotNull Long venueId, @NotNull LostItem.Kind kind,
@@ -91,6 +93,7 @@ class LostFoundController {
         claim.proof = form.proof().strip();
         claim.createdAt = LocalDateTime.now(clock);
         db.persist(claim);
+        notifications.lostClaimSubmitted(claim);
         return view(claim);
     }
 
@@ -105,6 +108,7 @@ class LostFoundController {
         if (claim == null || !id.equals(claim.item.id)) throw new ResponseStatusException(NOT_FOUND, "申请不存在");
         if (claim.state != LostClaim.State.PENDING) throw new ResponseStatusException(CONFLICT, "申请已处理");
         claim.state = decision.accept() ? LostClaim.State.ACCEPTED : LostClaim.State.REJECTED;
+        notifications.lostClaimResolved(claim);
         if (decision.accept()) {
             item.state = LostItem.State.RETURNED;
             rejectRemaining(id);
@@ -121,10 +125,12 @@ class LostFoundController {
     }
 
     private void rejectRemaining(Long id) {
-        db.flush();
-        db.createQuery("update LostClaim c set c.state = :rejected where c.item.id = :id and c.state = :pending")
-                .setParameter("id", id).setParameter("pending", LostClaim.State.PENDING)
-                .setParameter("rejected", LostClaim.State.REJECTED).executeUpdate();
+        var pending = db.createQuery("from LostClaim c where c.item.id = :id and c.state = :pending", LostClaim.class)
+                .setParameter("id", id).setParameter("pending", LostClaim.State.PENDING).getResultList();
+        for (var claim : pending) {
+            claim.state = LostClaim.State.REJECTED;
+            notifications.lostClaimResolved(claim);
+        }
     }
     private LostItem item(Long id, LockModeType lock) {
         LostItem item = db.find(LostItem.class, id, lock);

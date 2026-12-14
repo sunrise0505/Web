@@ -53,9 +53,6 @@ class ActivityController {
     @ResponseStatus(CREATED)
     @Transactional
     ActivityView add(Principal principal, @Valid @RequestBody ActivityForm form) {
-        if (!form.startsAt().isAfter(LocalDateTime.now(clock))) {
-            throw new ResponseStatusException(BAD_REQUEST, "活动开始时间须晚于当前时间");
-        }
         CampusActivity activity = new CampusActivity();
         activity.organizer = accounts.currentUser(principal.getName());
         apply(activity, form);
@@ -160,6 +157,20 @@ class ActivityController {
     }
 
     private void apply(CampusActivity activity, ActivityForm form) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        // 编辑旧活动时允许保留已过的原时间，但不能新设过去的时间。
+        if (!form.startsAt().equals(activity.startsAt) && !form.startsAt().isAfter(now)) {
+            throw new ResponseStatusException(BAD_REQUEST, "活动开始时间须晚于当前时间");
+        }
+        if (!form.endsAt().isAfter(form.startsAt())) {
+            throw new ResponseStatusException(BAD_REQUEST, "活动结束时间必须晚于开始时间");
+        }
+        if (!form.endsAt().equals(activity.endsAt) && !form.endsAt().isAfter(now)) {
+            throw new ResponseStatusException(BAD_REQUEST, "活动结束时间须晚于当前时间");
+        }
+        if (!form.signupDeadline().equals(activity.signupDeadline) && !form.signupDeadline().isAfter(now)) {
+            throw new ResponseStatusException(BAD_REQUEST, "报名截止时间须晚于当前时间");
+        }
         if (form.signupDeadline().isAfter(form.startsAt())) {
             throw new ResponseStatusException(BAD_REQUEST, "报名截止时间不能晚于活动开始时间");
         }
@@ -169,6 +180,7 @@ class ActivityController {
         activity.description = form.description().trim();
         activity.capacity = form.capacity();
         activity.startsAt = form.startsAt();
+        activity.endsAt = form.endsAt();
         activity.signupDeadline = form.signupDeadline();
         activity.published = form.published();
     }
@@ -185,23 +197,26 @@ class ActivityController {
 
     record ActivityForm(@NotNull Long venueId, @NotBlank @Size(max = 80) String name,
                         @NotBlank @Size(max = 800) String description, @Min(1) @Max(1000) int capacity,
-                        @NotNull LocalDateTime startsAt, @NotNull LocalDateTime signupDeadline, boolean published) {}
+                        @NotNull LocalDateTime startsAt, @NotNull LocalDateTime endsAt,
+                        @NotNull LocalDateTime signupDeadline, boolean published) {}
 
     record RosterEntry(Long id, String studentName, boolean active, LocalDateTime registeredAt, LocalDateTime cancelledAt) {}
 
     record ActivityView(Long id, Long venueId, String venueName, String campus, String organizer, String name,
-                        String description, int capacity, long enrolledCount, LocalDateTime startsAt,
+                        String description, int capacity, long enrolledCount, LocalDateTime startsAt, LocalDateTime endsAt,
                         LocalDateTime signupDeadline, boolean published, String status, String myEnrollment,
                         boolean canEnroll, boolean canCancel, boolean deleted) {
         static ActivityView from(CampusActivity a, long count, ActivityEnrollment mine, LocalDateTime now) {
             String status;
-            if (!a.published) status = "HIDDEN";
+            if (!now.isBefore(a.endsAt)) status = "ENDED";
+            else if (!now.isBefore(a.startsAt)) status = "ONGOING";
+            else if (!a.published) status = "HIDDEN";
             else if (!now.isBefore(a.signupDeadline)) status = "CLOSED";
             else if (count >= a.capacity) status = "FULL";
             else status = "OPEN";
             String mineStatus = mine == null ? "NONE" : mine.active ? "ENROLLED" : "CANCELLED";
             return new ActivityView(a.id, a.venue.getId(), a.venue.getName(), a.venue.getCampus(), a.organizer.getDisplayName(),
-                    a.name, a.description, a.capacity, count, a.startsAt, a.signupDeadline, a.published,
+                    a.name, a.description, a.capacity, count, a.startsAt, a.endsAt, a.signupDeadline, a.published,
                     status, mineStatus, status.equals("OPEN") && !mineStatus.equals("ENROLLED"),
                     mineStatus.equals("ENROLLED") && now.isBefore(a.startsAt), a.deleted);
         }

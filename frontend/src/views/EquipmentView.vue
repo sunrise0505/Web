@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { positiveId } from '../community'
 import { Package, Plus } from 'lucide-vue-next'
 import { request } from '../api'
 import { notify, user } from '../state'
@@ -19,7 +21,10 @@ const loanForm = reactive({ purpose: '', dueDate: localDate() })
 const itemForm = reactive({ venueId: 0, name: '', description: '', stock: 1, enabled: true })
 const showItemForm = ref(false)
 const editing = ref<number>()
-const tab = ref<'catalog' | 'loans'>('catalog')
+const route = useRoute()
+const router = useRouter()
+const linkedLoan = computed(() => positiveId(route.query.loanId))
+const tab = ref<'catalog' | 'loans'>(linkedLoan.value ? 'loans' : 'catalog')
 const loanFilter = ref<LoanStatus | ''>('')
 const loading = ref(true)
 const busy = ref(false)
@@ -29,7 +34,14 @@ const pickupChoices = computed(() => Array.from(new Map(inventory.value.map(item
 ])).values()))
 const catalog = computed(() => inventory.value.filter(item => admin.value || item.venueId === pickup.value))
 const selected = computed(() => catalog.value.filter(item => quantities.value[item.id] > 0))
-const filteredLoans = computed(() => loans.value.filter(loan => !loanFilter.value || loan.status === loanFilter.value))
+const filteredLoans = computed(() => loans.value.filter(loan =>
+  linkedLoan.value ? loan.id === linkedLoan.value : !loanFilter.value || loan.status === loanFilter.value,
+))
+
+function switchTab(next: 'catalog' | 'loans') {
+  if (linkedLoan.value) void router.replace({ path: '/equipment' })
+  tab.value = next
+}
 
 async function load() {
   const [items, records] = await Promise.all([
@@ -112,9 +124,12 @@ async function submitLoan() {
   }
 }
 
-function process(loan: Loan, action: 'approve' | 'reject' | 'issue' | 'return' | 'cancel') {
-  const path = action === 'cancel' ? `/api/equipment-loans/${loan.id}/cancel` : `/api/admin/equipment-loans/${loan.id}/${action}`
-  const messages = { approve: '申请已通过', reject: '申请已拒绝', issue: '器材已发放', return: '器材已归还', cancel: '申请已撤回' }
+function process(loan: Loan, action: 'approve' | 'reject' | 'issue' | 'return' | 'cancel' | 'request-return') {
+  if (action === 'request-return' && !window.confirm(`申请归还借用单 #${loan.id} 的全部器材？请将器材交还至${loan.venueName}，由管理员清点确认。`)) return
+  if (action === 'return' && !window.confirm(`确认已收齐借用单 #${loan.id} 的全部器材？确认后将恢复可借库存。`)) return
+  const base = action === 'cancel' || action === 'request-return' ? '/api/equipment-loans' : '/api/admin/equipment-loans'
+  const path = `${base}/${loan.id}/${action}`
+  const messages = { approve: '申请已通过', reject: '申请已拒绝', issue: '器材已发放', return: '器材已归还', cancel: '申请已撤回', 'request-return': '归还申请已提交，请将器材交给管理员确认' }
   return execute(() => request(path, { method: 'POST' }), messages[action])
 }
 </script>
@@ -125,8 +140,8 @@ function process(loan: Loan, action: 'approve' | 'reject' | 'issue' | 'return' |
     <button v-if="admin && tab === 'catalog'" class="button primary" :disabled="loading" @click="editItem()"><Plus :size="17" />新增器材</button>
   </div>
   <div class="service-tabs" role="group" aria-label="器材借还栏目">
-    <button type="button" :aria-pressed="tab === 'catalog'" @click="tab = 'catalog'">{{ admin ? '器材库存' : '器材目录' }}</button>
-    <button type="button" :aria-pressed="tab === 'loans'" @click="tab = 'loans'">{{ admin ? '借用单管理' : '我的借用' }}</button>
+    <button type="button" :aria-pressed="tab === 'catalog'" @click="switchTab('catalog')">{{ admin ? '器材库存' : '器材目录' }}</button>
+    <button type="button" :aria-pressed="tab === 'loans'" @click="switchTab('loans')">{{ admin ? '借用单管理' : '我的借用' }}</button>
   </div>
   <p v-if="loading" role="status">正在读取器材资料…</p>
   <p v-else-if="error" role="alert" class="form-error">{{ error }}</p>
@@ -198,14 +213,15 @@ function process(loan: Loan, action: 'approve' | 'reject' | 'issue' | 'return' |
 
   <template v-else>
     <div class="service-filters">
-      <label class="form-field">借用状态<select v-model="loanFilter"><option value="">全部状态</option><option v-for="(label, status) in loanStatusLabels" :key="status" :value="status">{{ label }}</option></select></label>
+      <button v-if="linkedLoan" class="button secondary" @click="switchTab('loans')">查看全部借用单</button>
+      <label v-else class="form-field">借用状态<select v-model="loanFilter"><option value="">全部状态</option><option v-for="(label, status) in loanStatusLabels" :key="status" :value="status">{{ label }}</option></select></label>
     </div>
     <div v-if="!filteredLoans.length" class="panel empty-state"><Package :size="28" /><strong>暂无匹配的借用单</strong></div>
     <div v-else class="service-list">
       <article v-for="loan in filteredLoans" :key="loan.id" class="panel service-card">
         <header class="service-card-heading">
           <div><h2>借用单 #{{ loan.id }}</h2><p>{{ loan.campus }} · {{ loan.venueName }}</p></div>
-          <span class="service-tag" :data-state="loan.overdue ? 'OVERDUE' : loan.status">{{ loan.overdue ? '逾期未还' : loanStatusLabels[loan.status] }}</span>
+          <span class="service-tag" :data-state="loan.overdue ? 'OVERDUE' : loan.status">{{ loan.overdue ? '已逾期 · ' : '' }}{{ loanStatusLabels[loan.status] }}</span>
         </header>
         <ul class="service-item-list"><li v-for="item in loan.items" :key="item.id">{{ item.name }} × {{ item.quantity }}</li></ul>
         <p class="service-body">{{ loan.purpose }}</p>
@@ -218,7 +234,9 @@ function process(loan: Loan, action: 'approve' | 'reject' | 'issue' | 'return' |
         <div class="service-actions">
           <button v-if="admin && loan.status === 'PENDING'" class="button primary" :disabled="busy" @click="process(loan, 'approve')">审核通过</button>
           <button v-if="admin && loan.status === 'APPROVED'" class="button primary" :disabled="busy" @click="process(loan, 'issue')">确认发放</button>
-          <button v-if="admin && loan.status === 'ISSUED'" class="button primary" :disabled="busy" @click="process(loan, 'return')">确认归还</button>
+          <button v-if="!admin && loan.status === 'ISSUED'" class="button primary" :disabled="busy" @click="process(loan, 'request-return')">申请归还</button>
+          <span v-if="!admin && loan.status === 'RETURN_REQUESTED'" class="muted">请将全部器材交还至领用场馆，等待管理员确认。</span>
+          <button v-if="admin && ['ISSUED', 'RETURN_REQUESTED'].includes(loan.status)" class="button primary" :disabled="busy" @click="process(loan, 'return')">确认归还</button>
           <button v-if="admin && ['PENDING', 'APPROVED'].includes(loan.status)" class="button secondary" :disabled="busy" @click="process(loan, 'reject')">拒绝申请</button>
           <button v-if="!admin && ['PENDING', 'APPROVED'].includes(loan.status)" class="button secondary" :disabled="busy" @click="process(loan, 'cancel')">撤回申请</button>
         </div>

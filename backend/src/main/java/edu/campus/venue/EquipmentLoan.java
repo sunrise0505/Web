@@ -9,7 +9,7 @@ import java.util.List;
 @Entity
 @Table(name = "equipment_loan")
 class EquipmentLoan {
-    public enum Status { PENDING, APPROVED, REJECTED, ISSUED, RETURNED, CANCELLED }
+    public enum Status { PENDING, APPROVED, REJECTED, ISSUED, RETURN_REQUESTED, RETURNED, CANCELLED }
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     Long id;

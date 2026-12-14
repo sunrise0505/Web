@@ -23,14 +23,16 @@ class EquipmentController {
     private final VenueRepository venues;
     private final BookingService accounts;
     private final Clock clock;
+    private final NotificationService notifications;
 
     EquipmentController(EquipmentRepository equipment, EquipmentLoanRepository loans, VenueRepository venues,
-                        BookingService accounts, Clock clock) {
+                        BookingService accounts, Clock clock, NotificationService notifications) {
         this.equipment = equipment;
         this.loans = loans;
         this.venues = venues;
         this.accounts = accounts;
         this.clock = clock;
+        this.notifications = notifications;
     }
 
     @GetMapping("/api/equipment")
@@ -73,7 +75,7 @@ class EquipmentController {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     void deleteItem(@PathVariable Long id) {
         Equipment item = lockedItem(id);
-        if (loans.hasActiveForItem(id, List.of(PENDING, APPROVED, ISSUED)))
+        if (loans.hasActiveForItem(id, List.of(PENDING, APPROVED, ISSUED, RETURN_REQUESTED)))
             throw new ResponseStatusException(CONFLICT, "请先处理未完成的借用单并归还器材");
         item.deleted = true;
     }
@@ -127,7 +129,9 @@ class EquipmentController {
             checkAvailable(item, entry.getValue());
             loan.items.add(new EquipmentLoanItem(loan, item, entry.getValue()));
         }
-        return LoanView.from(loans.save(loan), now.toLocalDate());
+        loans.save(loan);
+        notifications.loanChanged(loan);
+        return LoanView.from(loan, now.toLocalDate());
     }
 
     @PostMapping("/api/equipment-loans/{id}/cancel")
@@ -140,6 +144,21 @@ class EquipmentController {
             throw new ResponseStatusException(CONFLICT, "只能撤回尚未发放的申请");
         }
         loan.status = CANCELLED;
+        notifications.loanChanged(loan);
+        return LoanView.from(loan, LocalDate.now(clock));
+    }
+
+    @PostMapping("/api/equipment-loans/{id}/request-return")
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    LoanView requestReturn(Principal principal, @PathVariable Long id) {
+        AppUser user = accounts.currentUser(principal.getName());
+        EquipmentLoan loan = lockedLoan(id);
+        if (!"STUDENT".equals(user.role) || !loan.borrower.getId().equals(user.id)) {
+            throw new ResponseStatusException(FORBIDDEN, "只能申请归还自己借用的器材");
+        }
+        expect(loan, ISSUED);
+        loan.status = RETURN_REQUESTED;
+        notifications.loanChanged(loan);
         return LoanView.from(loan, LocalDate.now(clock));
     }
 
@@ -166,13 +185,17 @@ class EquipmentController {
                 loan.issuedAt = now;
             }
             case "return" -> {
-                expect(loan, ISSUED);
+                // 线下直接交还和学生先申请归还都需要管理员清点入库。
+                if (loan.status != ISSUED && loan.status != RETURN_REQUESTED) {
+                    throw new ResponseStatusException(CONFLICT, "只能确认已发放且尚未归还的借用单");
+                }
                 adjustStock(loan, false);
                 loan.status = RETURNED;
                 loan.returnedAt = now;
             }
             default -> throw new ResponseStatusException(BAD_REQUEST, "不支持的器材操作");
         }
+        notifications.loanChanged(loan);
         return LoanView.from(loan, now.toLocalDate());
     }
 
@@ -248,7 +271,7 @@ class EquipmentController {
             List<LineView> items = loan.items.stream()
                     .map(item -> new LineView(item.equipment.getId(), item.equipment.getName(), item.quantity)).toList();
             return new LoanView(loan.id, loan.borrower.getDisplayName(), loan.venue.getName(), loan.venue.getCampus(), loan.purpose,
-                    loan.dueDate, loan.status, loan.status == ISSUED && loan.dueDate.isBefore(today), loan.createdAt,
+                    loan.dueDate, loan.status, (loan.status == ISSUED || loan.status == RETURN_REQUESTED) && loan.dueDate.isBefore(today), loan.createdAt,
                     loan.issuedAt, loan.returnedAt, items);
         }
     }
