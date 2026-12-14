@@ -2,6 +2,7 @@
 import { ref, onMounted, watch, computed } from 'vue'
 import { X, MapPin, Users, Clock3, Check, ArrowRight } from 'lucide-vue-next'
 import type { Booking, Court, Venue, Slot } from '../types'
+import { courtLabel, numberedSport, timeOptions, type CourtSchedule } from '../courts'
 import { hourText, localDate, bookingPurposes, venueLocation } from '../types'
 import { request } from '../api'
 import { notify, user } from '../state'
@@ -11,10 +12,9 @@ const props = defineProps<{
   previousBooking?: Pick<Booking, 'participants' | 'purpose' | 'durationHours' | 'courtId'>
 }>()
 const emit = defineEmits<{ close: []; booked: [] }>()
-const courts = ref<Court[]>([])
+const schedules = ref<CourtSchedule[]>([])
 const courtId = ref<number | null>(null)
-const loadingCourts = ref(true)
-const courtError = ref('')
+const showCourts = computed(() => numberedSport(props.venue.category) && schedules.value.length > 1)
 const dialog = ref<HTMLDialogElement>(),
   date = ref(localDate()),
   hour = ref<number | null>(null),
@@ -31,7 +31,6 @@ const dialog = ref<HTMLDialogElement>(),
   durationHours = ref(
     props.previousBooking?.durationHours === 2 && props.venue.closeHour - props.venue.openHour >= 2 ? 2 : 1,
   ),
-  slots = ref<Slot[]>([]),
   loading = ref(true),
   busy = ref(false),
   slotError = ref(''),
@@ -41,76 +40,69 @@ const maxDate = computed(() => {
   d.setDate(d.getDate() + 14)
   return localDate(d)
 })
-const displayedSlots = computed(() =>
-  slots.value.filter((s) => !canBook.value || s.hour + durationHours.value <= props.venue.closeHour),
+const displayedSlots = computed(() => {
+  const courts = !canBook.value && showCourts.value
+    ? schedules.value.filter(c => c.id === courtId.value)
+    : schedules.value
+  return timeOptions(courts, canBook.value ? durationHours.value : 1, props.venue.closeHour)
+})
+const selectedSlot = computed(() => displayedSlots.value.find(s => s.hour === hour.value))
+const selectedCourt = computed(() => selectedSlot.value?.free.find(c => c.id === courtId.value))
+const canSubmit = computed(() =>
+  canBook.value && props.venue.enabled && !loading.value && !slotError.value &&
+  !busy.value && !!selectedCourt.value,
 )
-const canSubmit = computed(
-  () =>
-    canBook.value &&
-    props.venue.enabled &&
-    !loading.value && !loadingCourts.value && !courtError.value &&
-    !busy.value &&
-    hour.value !== null &&
-    selectable(hour.value),
-)
+function chooseHour(slot: (typeof displayedSlots.value)[number]) {
+  const preferred = slot.free.find(c => c.id === (courtId.value ?? props.previousBooking?.courtId))
+  hour.value = slot.hour
+  courtId.value = preferred?.id ?? (showCourts.value ? null : slot.free[0]?.id ?? null)
+}
+
 let loadId = 0
 async function loadSlots() {
   const id = ++loadId
   const selectedDate = date.value
   loading.value = Boolean(selectedDate)
   slotError.value = ''
-  slots.value = []
+  schedules.value = []
   hour.value = null
+  if (canBook.value) courtId.value = null
   if (!selectedDate) return
 
   try {
-    const courtQuery = courtId.value === null ? '' : `&courtId=${courtId.value}`
-    const result = await request<Slot[]>(`/api/venues/${props.venue.id}/slots?date=${selectedDate}${courtQuery}`)
-    if (id === loadId) slots.value = result
+    const path = `/api/venues/${props.venue.id}`
+    const courts = await request<Court[]>(`${path}/courts`)
+    if (id !== loadId) return
+    // 旧场馆可能还没有场地记录，此时由后端在首次预约时创建默认场地。
+    const availableCourts = courts.length ? courts : [{ id: null, name: '默认场地', enabled: true }]
+    const result = await Promise.all(availableCourts.map(async c => {
+      const query = c.id === null ? '' : `&courtId=${c.id}`
+      const slots = await request<Slot[]>(`${path}/slots?date=${selectedDate}${query}`)
+      return { id: c.id, name: courtLabel(c.name, props.venue.category), enabled: c.enabled, slots }
+    }))
+    if (id !== loadId) return
+    schedules.value = result
+    if (!canBook.value && !result.some(c => c.id === courtId.value)) {
+      courtId.value = result.find(c => c.enabled)?.id ?? result[0].id
+    }
   } catch (e) {
     if (id === loadId) slotError.value = (e as Error).message
   } finally {
     if (id === loadId) loading.value = false
   }
 }
-watch(
-  [date, courtId],
-  () => {
-    submitError.value = ''
-    if (!loadingCourts.value && !courtError.value) void loadSlots()
-  },
-  { flush: 'sync' },
-)
+watch(date, () => {
+  submitError.value = ''
+  void loadSlots()
+}, { flush: 'sync' })
 watch(durationHours, () => {
   hour.value = null
+  courtId.value = null
+  submitError.value = ''
 })
-function selectable(start: number) {
-  return Array.from({ length: durationHours.value }, (_, index) => start + index).every((h) =>
-    slots.value.some((s) => s.hour === h && s.status === 'AVAILABLE'),
-  )
-}
-function label(s: Slot) {
-  if (!canBook.value || s.status !== 'AVAILABLE') return slotLabel[s.status]
-  return selectable(s.hour) ? '可预约' : '连续时段不足'
-}
-async function loadCourts() {
-  loadingCourts.value = true
-  courtError.value = ''
-  try {
-    courts.value = await request<Court[]>(`/api/venues/${props.venue.id}/courts`)
-    courtId.value = courts.value.find(court => court.id === props.previousBooking?.courtId && court.enabled)?.id
-      ?? courts.value.find(court => court.enabled)?.id ?? courts.value[0]?.id ?? null
-  } catch (e) {
-    courtError.value = (e as Error).message
-    loading.value = false
-  } finally {
-    loadingCourts.value = false
-  }
-  if (!courtError.value) await loadSlots()
-}
 onMounted(() => {
   dialog.value?.showModal()
-  void loadCourts()
+  void loadSlots()
 })
 function close() {
   if (!busy.value) emit('close')
@@ -142,7 +134,7 @@ async function submit() {
     busy.value = false
   }
 }
-const slotLabel = { AVAILABLE: '可预约', BUSY: '已占用', EXPIRED: '已过时', CLOSED: '未开放' }
+const slotLabel = { AVAILABLE: '可预约', BUSY: '已预约', EXPIRED: '已过时', CLOSED: '未开放' }
 </script>
 <template>
   <dialog ref="dialog" class="booking-dialog" @cancel.prevent="close" @click.self="close">
@@ -167,41 +159,30 @@ const slotLabel = { AVAILABLE: '可预约', BUSY: '已占用', EXPIRED: '已过�
     </div>
     <p class="venue-description">{{ venue.description }}</p>
     <form :aria-busy="busy" @submit.prevent="submit">
-      <label v-if="!courtError && courts.length" class="form-field">
-        选择场地
-        <select v-model.number="courtId" :disabled="busy || loadingCourts">
-          <option v-for="court in courts" :key="court.id" :value="court.id">
-            {{ court.name }}{{ court.enabled ? '' : '（暂停预约）' }}
-          </option>
-        </select>
-      </label>
-      <label class="form-field"
-        >选择日期<input
-          v-model="date"
-          type="date"
-          :min="localDate()"
-          :max="maxDate"
-          :disabled="busy"
-          required
-      /></label>
-      <label v-if="canBook" class="form-field"
-        >预约时长
-        <select v-model.number="durationHours" :disabled="busy">
-          <option :value="1">1 小时</option>
-          <option :value="2">2 小时</option>
-        </select>
-      </label>
+      <div class="booking-schedule">
+        <label class="form-field">选择日期
+          <input v-model="date" type="date" :min="localDate()" :max="maxDate" :disabled="busy" required />
+        </label>
+        <label v-if="canBook" class="form-field">预约时长
+          <select v-model.number="durationHours" :disabled="busy">
+            <option :value="1">1 小时</option>
+            <option :value="2">2 小时</option>
+          </select>
+        </label>
+        <label v-else-if="showCourts" class="form-field">查看场地
+          <select v-model.number="courtId">
+            <option v-for="court in schedules" :key="court.id ?? 0" :value="court.id">
+              {{ court.name }}{{ court.enabled ? '' : '（暂停预约）' }}
+            </option>
+          </select>
+        </label>
+      </div>
       <div class="field-heading">
-        <span>{{ canBook ? '选择时段' : '时段状态' }}</span
-        ><span
-          ><i class="legend-square"></i>{{ canBook ? `连续 ${durationHours} 小时` : '每格 1 小时' }}</span
-        >
+        <span>{{ canBook ? '选择时段' : '时段状态' }}</span>
+        <span v-if="canBook && showCourts">选好时段后选择场地</span>
+        <span v-else>{{ canBook ? `连续 ${durationHours} 小时` : '每格 1 小时' }}</span>
       </div>
-      <div v-if="courtError">
-        <p class="form-error" role="alert">{{ courtError }}</p>
-        <button type="button" class="button secondary" @click="loadCourts">重试加载场地</button>
-      </div>
-      <div v-else-if="loading || loadingCourts" class="inline-loading">正在查询可用时段…</div>
+      <div v-if="loading" class="inline-loading">正在查询可用时段…</div>
       <div v-else-if="slotError">
         <p class="form-error" role="alert">{{ slotError }}</p>
         <button type="button" class="button secondary" :disabled="busy" @click="loadSlots">重试查询时段</button>
@@ -212,18 +193,40 @@ const slotLabel = { AVAILABLE: '可预约', BUSY: '已占用', EXPIRED: '已过�
           :key="s.hour"
           type="button"
           class="slot"
-          :class="{
-            selected: hour === s.hour,
-            readonly: !canBook,
-            available: s.status === 'AVAILABLE' && (!canBook || selectable(s.hour)),
-          }"
-          :disabled="!canBook || !selectable(s.hour) || busy"
+          :class="{ selected: hour === s.hour, readonly: !canBook, available: s.free.length > 0 }"
+          :disabled="!canBook || !s.free.length || busy"
           :aria-pressed="hour === s.hour"
-          @click="hour = s.hour"
+          @click="chooseHour(s)"
         >
-          <strong>{{ hourText(s.hour) }}–{{ hourText(s.hour + (canBook ? durationHours : 1)) }}</strong
-          ><span><Check v-if="hour === s.hour" :size="12" />{{ label(s) }}</span>
+          <strong>{{ hourText(s.hour) }}–{{ hourText(s.hour + (canBook ? durationHours : 1)) }}</strong>
+          <span>
+            <Check v-if="hour === s.hour" :size="12" />
+            <template v-if="canBook && showCourts && s.free.length">余 {{ s.free.length }} 块</template>
+            <template v-else-if="canBook && showCourts && s.status === 'BUSY'">已约满</template>
+            <template v-else>{{ slotLabel[s.status] }}</template>
+          </span>
         </button>
+      </div>
+      <div v-if="canBook && showCourts && selectedSlot" role="group" aria-labelledby="court-heading">
+        <div class="field-heading">
+          <span id="court-heading">选择场地</span>
+          <span>{{ hourText(selectedSlot.hour) }}–{{ hourText(selectedSlot.hour + durationHours) }}</span>
+        </div>
+        <div class="court-grid">
+          <button
+            v-for="court in selectedSlot.choices"
+            :key="court.id ?? 0"
+            type="button"
+            class="slot"
+            :class="{ selected: court.id === courtId }"
+            :disabled="busy || court.status !== 'AVAILABLE'"
+            :aria-pressed="court.id === courtId"
+            @click="courtId = court.id"
+          >
+            <strong>{{ court.name }}</strong>
+            <span><Check v-if="court.id === courtId" :size="12" />{{ court.id === courtId ? '已选' : slotLabel[court.status] }}</span>
+          </button>
+        </div>
       </div>
       <div v-if="canBook" class="booking-form-row">
         <label class="form-field"
@@ -259,3 +262,64 @@ const slotLabel = { AVAILABLE: '可预约', BUSY: '已占用', EXPIRED: '已过�
     </form>
   </dialog>
 </template>
+
+<style scoped>
+.booking-schedule,
+.court-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.booking-dialog .field-heading > span:last-child {
+  color: var(--muted);
+  font-size: 11px;
+}
+.booking-schedule .form-field:only-child {
+  grid-column: 1 / -1;
+}
+.booking-schedule input,
+.booking-schedule select {
+  min-width: 0;
+}
+.court-grid {
+  margin-bottom: 18px;
+}
+.booking-dialog .slot:not(:disabled, .selected) {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.booking-dialog .slot.selected {
+  box-shadow: 0 0 0 1px var(--green);
+}
+.booking-dialog .slot:not(:disabled):hover {
+  border-color: var(--green);
+}
+.booking-dialog .slot:not(:disabled, .selected) span {
+  color: var(--campus-open);
+}
+.booking-dialog .slot:disabled:not(.available),
+.booking-dialog .slot:disabled:not(.available) span {
+  color: var(--faint);
+}
+.court-grid .slot strong {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.booking-dialog .slot span {
+  font-size: 11px;
+}
+@media (min-width: 540px) {
+  .court-grid {
+    grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  }
+  .slots-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 420px) {
+  .booking-schedule {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  }
+}
+</style>

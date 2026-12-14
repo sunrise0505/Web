@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { Clock3, X } from 'lucide-vue-next'
+import { bookingPlace } from '../courts'
 import { request } from '../api'
 import { hourText, statusLabels } from '../types'
 import type { Booking, BookingEvent } from '../types'
@@ -36,7 +37,7 @@ onUnmounted(() => controller.abort())
       <div class="booking-history-heading">
         <div>
           <h2 id="history-title">预约流程</h2>
-          <p>{{ booking.venueName }} · 预约 #{{ booking.id }}</p>
+          <p>{{ bookingPlace(booking) }} · 预约 #{{ booking.id }}</p>
         </div>
         <button type="button" class="icon-button" aria-label="关闭预约流程" @click="dialog?.close()"><X :size="20" /></button>
       </div>

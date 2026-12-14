@@ -90,15 +90,17 @@
 
 场馆表单含 `campus`、`name`、`category`、`location`、`description`、`capacity`、`openHour`、`closeHour`、`enabled` 和 `theme`。校区名称与[场馆目录](场馆资料说明.md)一致，运动类型限羽毛球、篮球、游泳、健身、足球、网球，主题限 `court`、`pool`、`studio`、`field`。容量为 1 至 1000，闭馆时间必须晚于开馆时间。
 
-**预约请求示例**（日期须在今天至今天加 14 天之间，开始时刻晚于当前时间）
+**预约请求示例**（请替换为实际场馆和场地 ID，日期须在今天至今天加 14 天之间，开始时刻晚于当前时间）
 
 ```json
-{"venueId":1,"courtId":1,"date":"2026-12-15","startHour":18,"durationHours":2,"participants":4,"purpose":"日常锻炼"}
+{"venueId":1,"courtId":1,"date":"2026-12-15","startHour":10,"durationHours":2,"participants":4,"purpose":"日常锻炼"}
 ```
+
+羽毛球和篮球的「默认场地」在页面和 CSV 中显示为「1 号场」。场地编号仅用于展示，提交时使用场地接口返回的 `id` 作为 `courtId`。前端逐块查询时段，只有同一块场地连续空闲时才能预约两小时。
 
 `courtId` 可省略。`durationHours` 只能为 1 或 2，人数不超过场馆容量。必须同时满足场地空闲和本人时间不冲突。时段返回 `AVAILABLE`、`BUSY`、`EXPIRED` 或 `CLOSED`，分别表示可预约、已占用、已开始和未开放。
 
-预约响应含 `courtId`、`courtName`、`durationHours` 和 `availableActions`。持久状态为 `PENDING`、`APPROVED`、`REJECTED`、`CANCELLED`、`CHECKED_IN`。开始时仍未审核的申请返回 `EXPIRED`，结束时已通过但未签到的记录返回 `NO_SHOW`。`availableActions` 根据权限、状态和时间返回 `approve`、`reject`、`cancel` 或 `check-in` 的可用子集。预约列表可见且无进行中的操作或待确认动作时，每 30 秒刷新。具体释放规则见[预约数据库设计](场地与预约数据库设计.md)。
+预约响应含 `venueCategory`、`courtId`、`courtName`、`durationHours` 和 `availableActions`。持久状态为 `PENDING`、`APPROVED`、`REJECTED`、`CANCELLED`、`CHECKED_IN`。开始时仍未审核的申请返回 `EXPIRED`，结束时已通过但未签到的记录返回 `NO_SHOW`。`availableActions` 根据权限、状态和时间返回 `approve`、`reject`、`cancel` 或 `check-in` 的可用子集。预约列表可见且无进行中的操作或待确认动作时，每 30 秒刷新。具体释放规则见[预约数据库设计](场地与预约数据库设计.md)。
 
 ## 场馆报修
 

@@ -22,6 +22,12 @@ public class Court {
         this.enabled = true;
     }
 
+    // 库中的默认场地保留原名，编号时与手动输入的“1号场”共用同一编号。
+    static String numberKey(String name) {
+        if (DEFAULT_NAME.equals(name)) return "1号场";
+        return name.replace(" ", "").replaceFirst("^([0-9]+号场)地$", "$1");
+    }
+
     String getName() { return name; }
     Long getId() { return id; }
 }

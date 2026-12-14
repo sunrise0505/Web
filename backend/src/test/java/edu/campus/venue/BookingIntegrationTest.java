@@ -285,6 +285,21 @@ class BookingIntegrationTest {
         return json.readTree(result.getResponse().getContentAsByteArray()).asLong();
     }
 
+    @Test void numberedCourtsReserveOneForTheDefaultAndRejectDuplicateNumbers() throws Exception {
+        courts.save(new Court(venue, Court.DEFAULT_NAME));
+        var second = courts.save(new Court(venue, "2 号场"));
+        for (String name : List.of("1 号场", "1号场地", "2号场")) {
+            mvc.perform(post("/api/admin/venues/" + venue.id + "/courts").with(user("admin").roles("ADMIN")).with(csrf())
+                    .contentType("application/json").content(json.writeValueAsBytes(Map.of("name", name))))
+                    .andExpect(status().isConflict());
+        }
+        var created = service.create("student", requestAt(18));
+        assertEquals("羽毛球", created.venueCategory());
+        assertEquals(Court.DEFAULT_NAME, created.courtName());
+        assertEquals("AVAILABLE", service.slots(venue.id, tomorrow, second.id).stream()
+                .filter(s -> s.hour() == 18).findFirst().orElseThrow().status());
+    }
+
     @Test void courtsBookIndependentlyAndCancellationKeepsAuditHistory() throws Exception {
         var first = courts.save(new Court(venue, Court.DEFAULT_NAME));
         var second = courts.save(new Court(venue, "2 号场"));

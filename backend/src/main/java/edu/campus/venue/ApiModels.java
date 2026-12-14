@@ -20,11 +20,11 @@ public final class ApiModels {
     }
     public record BookingView(Long id, Long venueId, String venueName, String location, String userName,
             LocalDate date, int startHour, int durationHours, int participants, String purpose, String status,
-            LocalDateTime createdAt, List<String> availableActions, Long courtId, String courtName) {
+            LocalDateTime createdAt, List<String> availableActions, Long courtId, String courtName, String venueCategory) {
         static BookingView from(Booking b, String status, List<String> availableActions) {
             return new BookingView(b.id, b.venue.id, b.venue.name, b.venue.location.startsWith(b.venue.campus) ? b.venue.location : b.venue.campus + " · " + b.venue.location, b.user.displayName,
                     b.date, b.startHour, b.durationHours, b.participants, b.purpose, status, b.createdAt, availableActions,
-                    b.court == null ? null : b.court.getId(), b.court == null ? Court.DEFAULT_NAME : b.court.getName());
+                    b.court == null ? null : b.court.getId(), b.court == null ? Court.DEFAULT_NAME : b.court.getName(), b.venue.category);
         }
     }
     public record Slot(int hour, String status) {}

@@ -28,6 +28,7 @@ export interface Booking {
   venueName: string
   courtId?: number | null
   courtName?: string
+  venueCategory?: string
   location: string
   userName: string
   date: string

@@ -50,6 +50,7 @@ public class SeedData implements CommandLineRunner {
             Court court = courts.findByVenueIdAndName(venue.id, Court.DEFAULT_NAME)
                     .orElseGet(() -> courts.save(new Court(venue, Court.DEFAULT_NAME)));
             defaultCourts.put(venue.id, court);
+            if (!venue.deleted && !court.deleted) seedNumberedCourts(venue);
             bookings.assignLegacyCourt(venue.id, court);
         }
         if (!env.acceptsProfiles(Profiles.of("demo"))) return;
@@ -57,7 +58,6 @@ public class SeedData implements CommandLineRunner {
         seedCampusServices(catalog);
         seedLostFound(catalog);
         if (existing) return;
-        courts.save(new Court(items.getFirst(), "2 号场"));
         AppUser student = users.findByUsername("student").orElseThrow();
         AppUser other = users.findByUsername("student2").orElseThrow();
         LocalDate today = LocalDate.now(clock);
@@ -70,6 +70,26 @@ public class SeedData implements CommandLineRunner {
         seed(items.get(1), defaultCourts, other, today.plusDays(1), 19, Booking.Status.PENDING, "班级篮球友谊赛");
         seed(items.get(3), defaultCourts, student, today.plusDays(2), 16, Booking.Status.PENDING, "小组力量训练");
     }
+
+    private void seedNumberedCourts(Venue venue) {
+        int count = switch (venue.category) {
+            case "羽毛球" -> 4;
+            case "篮球" -> 2;
+            default -> 1;
+        };
+        if (count == 1) return;
+        // 暂停和软删除的场地也占用编号，重启时保留管理员的设置。
+        Set<String> names = new HashSet<>();
+        for (Court court : courts.findByVenueIdOrderById(venue.id)) {
+            names.add(Court.numberKey(court.name));
+        }
+        for (int i = 2; i <= count; i++) {
+            if (!names.contains(i + "号场")) {
+                courts.save(new Court(venue, i + " 号场"));
+            }
+        }
+    }
+
     /**
      * 给演示学生账号补齐邮箱。缺少邮箱时「忘记密码 → 获取验证码」会直接返回空，
      * 验收时无法演示要求中的验证码重置流程。

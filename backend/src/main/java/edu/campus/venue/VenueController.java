@@ -69,7 +69,14 @@ public class VenueController {
         if (venue.deleted) throw new ResponseStatusException(CONFLICT, "请先恢复场馆");
         ensureDefaultCourt(venue);
         String name = request.name().strip();
-        if (courts.findByVenueIdAndName(id, name).isPresent()) throw new ResponseStatusException(CONFLICT, "场馆已有同名场地");
+        if ("羽毛球".equals(venue.category) || "篮球".equals(venue.category)) {
+            String key = Court.numberKey(name);
+            if (courts.findByVenueIdOrderById(id).stream().anyMatch(c -> Court.numberKey(c.name).equals(key))) {
+                throw new ResponseStatusException(CONFLICT, "场地名称或编号已存在，请检查已删除的场地");
+            }
+        } else if (courts.findByVenueIdAndName(id, name).isPresent()) {
+            throw new ResponseStatusException(CONFLICT, "场馆已有同名场地");
+        }
         return ApiModels.CourtView.from(courts.save(new Court(venue, name)));
     }
     @PutMapping("/api/admin/venues/{id}/courts/{courtId}") @Transactional(isolation = Isolation.READ_COMMITTED)

@@ -7,6 +7,7 @@ import LineChart from "../components/LineChart.vue";
 import SkeletonBlock from "../components/SkeletonBlock.vue";
 import { request } from "../api";
 import { user } from "../state";
+import { bookingPlace } from "../courts";
 import { hourText } from "../types";
 import type { Booking, Dashboard } from "../types";
 import type { RepairTicket, Loan, CampusActivity } from "../campus-services";
@@ -328,7 +329,7 @@ onMounted(() => {
                     >
                     <span class="status-badge APPROVED">已通过</span>
                   </div>
-                  <h3>{{ next.booking.venueName }}</h3>
+                  <h3>{{ bookingPlace(next.booking) }}</h3>
                   <p>
                     {{ next.booking.purpose }} ·
                     {{ next.booking.participants }} 人
@@ -377,7 +378,7 @@ onMounted(() => {
                   :key="booking.id"
                 >
                   <div>
-                    <strong>{{ booking.venueName }}</strong>
+                    <strong>{{ bookingPlace(booking) }}</strong>
                     <p>
                       {{ monthDay.format(start) }}
                       {{ hourText(booking.startHour) }}–{{

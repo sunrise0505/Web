@@ -3,7 +3,7 @@ import { ArrowRight, CalendarDays, ChartColumn, ClipboardCheck, MapPin, Search, 
 import { user } from '../state'
 
 const modules = [
-  { name: '找场与预约', detail: '按校区、运动类型和开放状态筛选，选择连续时段后提交预约。', icon: MapPin },
+  { name: '找场与预约', detail: '按校区和运动类型筛选场馆。羽毛球和篮球可查看各时段剩余场地数，按编号选场。', icon: MapPin },
   { name: '审核与签到', detail: '管理员处理申请，学生本人在规定时间内签到。预约记录可查看每一步的办理人。', icon: ClipboardCheck },
   { name: '时段管理', detail: '系统校验场地占用和个人时间冲突。待审核申请过期后，剩余时段恢复开放。', icon: CalendarDays },
   { name: '场馆报修', detail: '学生提交设施问题，管理员受理并填写处理结果。', icon: Wrench },
@@ -44,7 +44,7 @@ const modules = [
   <section class="panel project-data" aria-labelledby="project-data-title">
     <h2 id="project-data-title">业务数据关系</h2>
     <ul>
-      <li><strong>用户、场馆与预约</strong> 每条预约关联一个申请人和一个场馆，用户与场馆都可关联多条预约。</li>
+      <li><strong>用户、场馆与预约</strong> 每个场馆可设多块场地。新预约关联申请人、场馆和具体场地，同一时段可由不同学生分场预约。</li>
       <li><strong>预约与操作记录</strong> 每条操作记录关联一笔预约和一位办理人。打开预约记录可查看提交、审核、取消和签到的时间线。</li>
       <li><strong>报修与办理人</strong> 工单关联场馆、报修人和管理员，保留办理结果。</li>
       <li><strong>借用单与器材</strong> 一张借用单可包含多条器材明细，发放和归还同时调整库存。</li>

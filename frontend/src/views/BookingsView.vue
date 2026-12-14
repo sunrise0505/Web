@@ -5,6 +5,7 @@ import { Search, ArrowUpRight, Download, RotateCcw } from 'lucide-vue-next'
 import BookingModal from '../components/BookingModal.vue'
 import BookingTable from '../components/BookingTable.vue'
 import BookingHistory from '../components/BookingHistory.vue'
+import { bookingCourtLabel } from '../courts'
 import { request } from '../api'
 import { notify, user } from '../state'
 import { positiveId } from '../community'
@@ -108,7 +109,7 @@ function exportBookings() {
     ...filtered.value.map((booking) => [
       booking.id,
       booking.venueName,
-      booking.courtName ?? '默认场地',
+      bookingCourtLabel(booking),
       booking.location,
       booking.userName,
       booking.date,

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { X } from 'lucide-vue-next'
+import { courtLabel, numberedSport } from '../courts'
 import type { Court, Venue } from '../types'
 import { request } from '../api'
 import { notify } from '../state'
@@ -28,6 +29,13 @@ async function load() {
 
 async function save(court?: Court) {
   if (busy.value) return
+  if (!court && numberedSport(props.venue.category)) {
+    const label = courtLabel(name.value.trim(), props.venue.category)
+    if (label === '1 号场' || courts.value.some(c => courtLabel(c.name, props.venue.category) === label)) {
+      error.value = '场地名称或编号已存在，请检查已删除的场地'
+      return
+    }
+  }
   busy.value = true
   error.value = ''
   try {
@@ -44,7 +52,7 @@ async function save(court?: Court) {
 }
 
 async function removeOrRestore(court: Court) {
-  if (!court.deleted && !window.confirm(`确认删除 ${court.name}？有未完成预约时无法删除，默认场地不可删除。`)) return
+  if (!court.deleted && !window.confirm(`确认删除 ${courtLabel(court.name, props.venue.category)}？有未完成预约时无法删除。`)) return
   if (busy.value) return
   busy.value = true
   try {
@@ -68,17 +76,17 @@ onMounted(() => {
     <p class="muted">{{ venue.name }} · {{ venue.campus }}</p>
     <label><input v-model="showDeleted" type="checkbox" @change="load" /> 显示已删除</label>
     <p v-if="loading" role="status">正在读取场地…</p>
-    <p v-else-if="!courts.length" class="muted">添加场地时会为旧预约建立默认场地。</p>
+    <p v-else-if="!courts.length" class="muted">添加场地后会保留旧预约。</p>
     <ul v-else class="booking-event-list">
       <li v-for="court in courts" :key="court.id">
-        <strong>{{ court.name }}</strong>
+        <strong>{{ courtLabel(court.name, venue.category) }}</strong>
         <span>{{ court.deleted ? '已删除' : court.enabled ? '开放预约' : '暂停预约' }}</span>
         <button v-if="!court.deleted" type="button" class="button secondary" :disabled="busy" @click="save(court)">{{ court.enabled ? '暂停' : '启用' }}</button>
         <button v-if="court.name !== '默认场地'" type="button" class="button secondary" :disabled="busy" @click="removeOrRestore(court)">{{ court.deleted ? '恢复' : '删除' }}</button>
       </li>
     </ul>
     <form @submit.prevent="save()">
-      <label class="form-field">场地名称<input v-model="name" required maxlength="40" placeholder="例如 2 号场" :disabled="busy" /></label>
+      <label class="form-field">场地名称<input v-model="name" required maxlength="40" placeholder="输入场地名称" :disabled="busy" /></label>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <div class="modal-footer">
         <button type="button" class="button secondary" :disabled="busy || loading" @click="load">刷新</button>

@@ -2,6 +2,7 @@
 import { ref, onUnmounted } from 'vue'
 import { CalendarDays, Check, X, Ban, LogIn, CircleAlert } from 'lucide-vue-next'
 import type { Booking, BookingAction, BookingEvent } from '../types'
+import { bookingCourtLabel, bookingPlace } from '../courts'
 import { displayTime } from '../community'
 import { hourText, statusLabels } from '../types'
 import { user, notify } from '../state'
@@ -91,7 +92,7 @@ function confirm() {
         <tr v-for="b in bookings" :key="b.id">
           <td class="booking-name">
             <strong>{{ b.venueName }}</strong
-            ><small>{{ b.courtName }} · {{ b.purpose }}</small>
+            ><small>{{ [bookingCourtLabel(b), b.purpose].filter(Boolean).join(' · ') }}</small>
           </td>
           <td class="booking-time">
             <span>{{ b.date }}</span
@@ -147,7 +148,7 @@ function confirm() {
       <h2>预约操作记录</h2>
       <button type="button" class="icon-button" aria-label="关闭操作记录" @click="historyDialog?.close()"><X :size="19" /></button>
     </div>
-    <p v-if="historyBooking" class="muted">{{ historyBooking.venueName }} · {{ historyBooking.courtName }} · 预约 #{{ historyBooking.id }}</p>
+    <p v-if="historyBooking" class="muted">{{ bookingPlace(historyBooking) }} · 预约 #{{ historyBooking.id }}</p>
     <p v-if="historyLoading" role="status">正在加载操作记录…</p>
     <p v-else-if="historyError" class="form-error" role="alert">{{ historyError }}
       <button v-if="historyBooking" type="button" class="button secondary" @click="openHistory(historyBooking)">重试</button>
